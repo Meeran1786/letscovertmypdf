@@ -231,9 +231,14 @@ async function applyRedactions(file, matches, onProgress) {
     doc.removePage(p);
     onProgress && onProgress(++i / pages.length);
   }
-  // Hidden copies of the text can also live in metadata.
-  doc.setTitle(''); doc.setSubject(''); doc.setKeywords([]); doc.setAuthor('');
-  return doc.save();
+  // pdf-lib keeps a removed page's objects (including its original text) when
+  // it saves the same document, so copy the pages into a brand-new PDF. That
+  // also leaves behind XMP metadata, attachments, scripts and bookmarks.
+  const out = await PDFDocument.create();
+  (await out.copyPages(doc, doc.getPageIndices())).forEach(pg => out.addPage(pg));
+  out.setProducer('LetsConvertPDF'); out.setCreator('LetsConvertPDF');
+  out.setTitle(''); out.setSubject(''); out.setKeywords([]); out.setAuthor('');
+  return out.save();
 }
 
 function RedactPanel({ file, config, set }) {
