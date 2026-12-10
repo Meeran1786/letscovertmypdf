@@ -76,6 +76,7 @@ async function runTool(id, files, config, ui = {}) {
       return { items: pages.map((b, i) => ({ bytes: b, type: png ? 'image/png' : 'image/jpeg', name: `page_${i + 1}.${png ? 'png' : 'jpg'}` })) };
     }
     case 'pagenumbers': return { bytes: await processPageNumbers(f, config), name: `numbered_${f.name}` };
+    case 'bates': return processBatesSet(files, config, ui);
     case 'flatten': {
       const r = await processFlatten(f);
       return { bytes: r.bytes, name: `flattened_${f.name}`, note: r.fields ? `Flattened ${r.fields} form field${r.fields === 1 ? '' : 's'} into the page.` : 'This PDF had no form fields; it was saved unchanged.' };
@@ -145,6 +146,56 @@ async function processPageNumbers(file, o = {}) {
     pg.drawText(text, { x, y, size, font, color });
   });
   return d.save();
+}
+
+/* Bates numbering for a production set: numbers run on across every file in
+   the order given, outputs can be named by their Bates range, and an index
+   (CSV) lists each file's first and last number for the cover letter. */
+const batesLabel = (o, n) => `${o.prefix || ''}${String(n).padStart(parseInt(o.digits) || 6, '0')}${o.suffix || ''}`;
+async function processBatesSet(files, o = {}, ui = {}) {
+  let next = parseInt(o.start) || 1;
+  const items = [], index = [['File', 'Bates first', 'Bates last', 'Pages', 'Output file']];
+  for (let i = 0; i < files.length; i++) {
+    ui.setStatus && ui.setStatus(`Numbering ${files[i].name} (${i + 1} of ${files.length})…`);
+    ui.tick && ui.tick(10 + Math.round(80 * i / files.length));
+    const bytes = await processPageNumbers(files[i], { ...o, bates: true, start: next, skipFirst: false });
+    const pages = (await PDFLib.PDFDocument.load(bytes)).getPageCount();
+    const first = batesLabel(o, next), last = batesLabel(o, next + pages - 1);
+    const name = o.nameByRange !== false ? `${first}-${last}.pdf` : `${files[i].name.replace(/\.pdf$/i, '')}_bates.pdf`;
+    items.push({ bytes, name }); index.push([files[i].name, first, last, pages, name]);
+    next += pages;
+  }
+  if (o.index !== false) {
+    const csv = index.map(r => r.map(v => /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v).join(',')).join('\r\n');
+    items.push({ bytes: new TextEncoder().encode('\ufeff' + csv), name: 'bates_index.csv', type: 'text/csv' });
+  }
+  const note = `Numbered ${files.length} file${files.length === 1 ? '' : 's'} from ${batesLabel(o, parseInt(o.start) || 1)} to ${batesLabel(o, next - 1)}${o.index !== false ? ', with an index' : ''}. Next number: ${batesLabel(o, next)}.`;
+  return items.length === 1 ? { ...items[0], note } : { items, note };
+}
+
+function BatesPanel({ config, set }) {
+  const v = (k, d) => config[k] ?? d;
+  const ch = k => e => set(c => ({ ...c, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div><label className="block text-xs font-medium mb-1" style={{color:'var(--muted)'}}>Prefix</label><input className="inp" value={v('prefix','')} onChange={ch('prefix')} placeholder="ACME"/></div>
+        <div><label className="block text-xs font-medium mb-1" style={{color:'var(--muted)'}}>Start at</label><input className="inp" type="number" min="0" value={v('start',1)} onChange={ch('start')}/></div>
+        <div><label className="block text-xs font-medium mb-1" style={{color:'var(--muted)'}}>Digits</label><input className="inp" type="number" min="1" max="12" value={v('digits',6)} onChange={ch('digits')}/></div>
+        <div><label className="block text-xs font-medium mb-1" style={{color:'var(--muted)'}}>Suffix</label><input className="inp" value={v('suffix','')} onChange={ch('suffix')} placeholder="-CONF"/></div>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div><label className="block text-xs font-medium mb-1" style={{color:'var(--muted)'}}>Position</label>
+          <select className="inp" value={v('position','bottom-right')} onChange={ch('position')}>
+            {[['bottom-right','Bottom right'],['bottom-center','Bottom centre'],['bottom-left','Bottom left'],['top-right','Top right'],['top-center','Top centre'],['top-left','Top left']].map(([a,b]) => <option key={a} value={a}>{b}</option>)}
+          </select></div>
+        <div><label className="block text-xs font-medium mb-1" style={{color:'var(--muted)'}}>Text size</label><input className="inp" type="number" min="6" max="24" value={v('fontSize',10)} onChange={ch('fontSize')}/></div>
+      </div>
+      <label className="flex items-center gap-2 text-xs" style={{color:'var(--text)'}}><input type="checkbox" checked={v('nameByRange', true)} onChange={ch('nameByRange')}/> Name each file by its Bates range (ACME000001-ACME000012.pdf)</label>
+      <label className="flex items-center gap-2 text-xs" style={{color:'var(--text)'}}><input type="checkbox" checked={v('index', true)} onChange={ch('index')}/> Add an index (CSV) of first and last numbers</label>
+      <p className="text-xs" style={{color:'var(--muted)'}}>Example: {batesLabel(config, parseInt(v('start',1)) || 1)}. Add files in production order; numbering runs on from one file to the next.</p>
+    </div>
+  );
 }
 
 async function processFlatten(file) {

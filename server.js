@@ -396,6 +396,7 @@ const VENDOR = {
   tesseract:        'tesseract.js/dist',
   'tesseract-core': 'tesseract.js-core',
   'web-llm':        '@mlc-ai/web-llm/lib',
+  forge:            'node-forge/dist',
 };
 // OCR language files: /vendor/tessdata/spa.traineddata.gz → @tesseract.js-data/spa/4.0.0_best_int/
 const OCR_LANGS = ['eng', 'spa', 'fra', 'deu', 'por', 'ita', 'nld', 'ind', 'tur', 'pol'];
