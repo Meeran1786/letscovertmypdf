@@ -82,15 +82,19 @@ async function runTool(id, files, config, ui = {}) {
     }
     case 'redact': {
       status('Finding sensitive information…');
-      const found = config.matches || await findSensitive(f, config.redactTypes || DEFAULT_REDACT, config.terms || '');
+      const types = config.redactTypes || DEFAULT_REDACT;
+      let aiTerms = config.aiFile === f ? config.aiTerms : null;
+      if (types.includes('ai') && !aiTerms && !config.matches) aiTerms = await aiFindPII(f, status);
+      const found = config.matches || await findSensitive(f, types, config.terms || '', aiTerms);
       const chosen = found.filter(m => m.on !== false);
       if (!chosen.length) {
         if (config.matches) throw new Error('Nothing selected to redact.');
         return { bytes: new Uint8Array(await readFileAsArrayBuffer(f)), name: `redacted_${f.name}`, note: 'Nothing sensitive was found, so the file is unchanged.' };
       }
       status('Removing the text for good…');
-      const r = await applyRedactions(f, chosen, span(30, 95));
-      return { bytes: r, name: `redacted_${f.name}`, note: `Redacted ${chosen.length} item${chosen.length === 1 ? '' : 's'}. Affected pages were rebuilt so the hidden text is truly gone.` };
+      const r = await applyRedactions(f, chosen, span(30, 95), { keepAnnots: !!config.keepAnnots, kept: found.filter(m => m.on === false).map(m => m.text) });
+      if (r.leaks.length) throw new Error(`Redaction check failed: ${r.leaks.length} item${r.leaks.length === 1 ? ' is' : 's are'} still readable in the new file, so it was not saved. Try OCR PDF first, then redact again.`);
+      return { bytes: r.bytes, name: `redacted_${f.name}`, note: `Redacted ${chosen.length} item${chosen.length === 1 ? '' : 's'} and removed hidden data (metadata, attachments, scripts${config.keepAnnots ? '' : ', comments'}). Checked: none of the ${r.verified} redacted value${r.verified === 1 ? '' : 's'} can be found in the new file.` };
     }
     case 'fillform': {
       const r = config.flat ? await fillFlat(f, config.fields || [], config.values || {}) : await fillForm(f, config.values || {}, !!config.flatten);
@@ -164,6 +168,40 @@ const REDACT_TYPES = {
   money:  { label: 'Amounts of money', re: /([$€£₹¥]\s?\d[\d,]*(?:\.\d+)?|\b\d[\d,]*(?:\.\d+)?\s?(?:USD|EUR|GBP|PKR|INR|AED|SAR)\b)/g },
 };
 const DEFAULT_REDACT = ['email', 'phone', 'card', 'iban', 'id'];
+const AI_PII_LABELS = { name: 'person name', address: 'address', org: 'organisation' };
+const typeLabel = t => t === 'custom' ? 'your word' : AI_PII_LABELS[t] ? `${AI_PII_LABELS[t]} (AI)` : (REDACT_TYPES[t] ? REDACT_TYPES[t].label.toLowerCase() : t);
+
+/* On-device AI finds what patterns can't: people's names, street addresses and
+   organisation names. The model only proposes strings; a string is kept only if
+   it appears word for word in that page's text, so the model can't invent one. */
+async function aiFindPII(file, onStatus) {
+  const { pages } = await LCP.extractText(file);
+  await LCP.loadModel((p, t, eta) => onStatus && onStatus(`Loading on-device AI… ${Math.round(p * 100)}%`));
+  const out = []; const seen = new Set();
+  for (let i = 0; i < pages.length; i++) {
+    const text = pages[i].replace(/\s+/g, ' ').trim();
+    if (text.length < 3) continue;
+    for (let off = 0; off < text.length; off += 3000) {
+      const part = text.slice(off, off + 3200);
+      onStatus && onStatus(`Looking for names and addresses on page ${i + 1} of ${pages.length}…`);
+      const reply = await LCP.complete([
+        { role: 'system', content: 'You find personal data in text for redaction. Reply with JSON only.' },
+        { role: 'user', content: `List every person's name, street or postal address, and company or organisation name in this text. Copy each exactly as written. Reply as JSON: [{"text":"...","type":"name|address|org"}]. Reply [] if there are none.\n\nText:\n${part}` },
+      ], null, 400);
+      let list = [];
+      try { const m = reply.match(/\[[\s\S]*\]/); list = m ? JSON.parse(m[0]) : []; } catch {}
+      const hay = part.toLowerCase();
+      for (const it of Array.isArray(list) ? list : []) {
+        const t = String(it && it.text || '').trim();
+        const type = AI_PII_LABELS[it && it.type] ? it.type : 'name';
+        if (t.length < 3 || t.length > 120 || !hay.includes(t.toLowerCase())) continue;
+        const k = t.toLowerCase(); if (seen.has(k)) continue; seen.add(k);
+        out.push({ text: part.substr(hay.indexOf(k), t.length), type });
+      }
+    }
+  }
+  return out;
+}
 
 let measureCtx;
 const measureText = str => {
@@ -171,11 +209,13 @@ const measureText = str => {
   return measureCtx.measureText(str).width;
 };
 
-async function findSensitive(file, types, terms) {
+const escRe = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+async function findSensitive(file, types, terms, aiTerms) {
   const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await readFileAsArrayBuffer(file)) }).promise;
   const patterns = types.filter(t => REDACT_TYPES[t]).map(t => ({ type: t, re: REDACT_TYPES[t].re }));
   String(terms || '').split(/[,\n]/).map(s => s.trim()).filter(Boolean).forEach(t =>
-    patterns.push({ type: 'custom', re: new RegExp(t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi') }));
+    patterns.push({ type: 'custom', re: new RegExp(escRe(t), 'gi') }));
+  if (types.includes('ai')) (aiTerms || []).forEach(t => patterns.push({ type: t.type, re: new RegExp(escRe(t.text).replace(/\s+/g, '\\s+'), 'g') }));
   const found = [];
   for (let p = 1; p <= pdf.numPages; p++) {
     const page = await pdf.getPage(p);
@@ -206,10 +246,25 @@ async function findSensitive(file, types, terms) {
   return found.filter((f, i, all) => all.findIndex(g => g.page === f.page && g.text === f.text && g.rects[0].x === f.rects[0].x) === i);
 }
 
-async function applyRedactions(file, matches, onProgress) {
-  const { PDFDocument } = PDFLib;
+/* Text a reader could pull from the file in any way: every page's text layer,
+   plus annotation contents, form values and metadata. Used to verify. */
+async function allTextIn(bytes) {
+  const pdf = await pdfjsLib.getDocument({ data: bytes.slice() }).promise;
+  let text = '';
+  for (let p = 1; p <= pdf.numPages; p++) {
+    const page = await pdf.getPage(p);
+    text += (await page.getTextContent()).items.map(it => it.str).join(' ') + '\n';
+    try { (await page.getAnnotations()).forEach(a => { text += ` ${a.contentsObj?.str || ''} ${a.fieldValue || ''} ${a.title || ''}`; }); } catch {}
+  }
+  try { const md = await pdf.getMetadata(); text += JSON.stringify(md.info || {}) + (md.metadata ? JSON.stringify([...md.metadata]) : ''); } catch {}
+  return text;
+}
+const normPII = s => String(s).toLowerCase().replace(/\s+/g, '');
+
+async function applyRedactions(file, matches, onProgress, opts = {}) {
+  const { PDFDocument, PDFName } = PDFLib;
   const bytes = new Uint8Array(await readFileAsArrayBuffer(file));
-  const doc = await PDFDocument.load(bytes);
+  const doc = await PDFDocument.load(bytes, { ignoreEncryption: false });
   const pdf = await pdfjsLib.getDocument({ data: bytes.slice() }).promise;
   const pages = [...new Set(matches.map(m => m.page))].sort((a, b) => a - b);
   let i = 0;
@@ -229,25 +284,63 @@ async function applyRedactions(file, matches, onProgress) {
     const fresh = doc.insertPage(p - 1, [base.width, base.height]);
     fresh.drawImage(jpg, { x: 0, y: 0, width: base.width, height: base.height });
     doc.removePage(p);
-    onProgress && onProgress(++i / pages.length);
+    onProgress && onProgress(0.85 * ++i / pages.length);
   }
-  // Hidden copies of the text can also live in metadata.
-  doc.setTitle(''); doc.setSubject(''); doc.setKeywords([]); doc.setAuthor('');
-  return doc.save();
+  // Sanitize: a removed page's objects stay in the file when pdf-lib saves the
+  // same document, so copy the pages into a brand-new one. That also leaves
+  // behind the catalog's XMP metadata, attachments, JavaScript, bookmarks and
+  // form definitions. Comments, links and page actions are dropped too, since
+  // they can hold the same text.
+  const out = await PDFDocument.create();
+  const copied = await out.copyPages(doc, doc.getPageIndices());
+  for (const pg of copied) {
+    if (opts.keepAnnots !== true) { pg.node.delete(PDFName.of('Annots')); pg.node.delete(PDFName.of('AA')); }
+    pg.node.delete(PDFName.of('Metadata')); pg.node.delete(PDFName.of('PieceInfo'));
+    out.addPage(pg);
+  }
+  out.setProducer('LetsConvertPDF'); out.setCreator('LetsConvertPDF');
+  out.setTitle(''); out.setAuthor(''); out.setSubject(''); out.setKeywords([]);
+  const saved = await out.save({ useObjectStreams: true });
+  // Verify: read the new file back the way any reader would and look for
+  // every redacted string. Also check the raw bytes for plain-text copies.
+  const text = normPII(await allTextIn(saved));
+  const raw = normPII(new TextDecoder('latin1').decode(saved));
+  const kept = new Set((opts.kept || []).map(normPII));
+  const items = [...new Set(matches.map(m => m.text))].filter(t => !kept.has(normPII(t)));
+  const leaks = items.filter(t => { const n = normPII(t); return n.length >= 3 && (text.includes(n) || raw.includes(n)); });
+  onProgress && onProgress(1);
+  return { bytes: saved, verified: items.length, leaks };
 }
 
 function RedactPanel({ file, config, set }) {
   const types = config.redactTypes || DEFAULT_REDACT;
+  const useAi = types.includes('ai');
   const [busy, setBusy] = useState(false);
+  const [aiStatus, setAiStatus] = useState('');
+  const [aiErr, setAiErr] = useState('');
+  const [gpu, setGpu] = useState(null);
+  useEffect(() => { LCP.aiSupport().then(setGpu).catch(() => setGpu({ ok: false })); }, []);
+  // Names and addresses: run the on-device model once per file, keep the result.
+  useEffect(() => {
+    if (!useAi || config.aiFile === file) return;
+    let live = true; setAiErr('');
+    aiFindPII(file, s => live && setAiStatus(s))
+      .then(t => live && set(c => ({ ...c, aiTerms: t, aiFile: file })))
+      .catch(e => { if (live) { setAiErr(`The on-device AI could not run: ${e.message}`); set(c => ({ ...c, redactTypes: (c.redactTypes || DEFAULT_REDACT).filter(x => x !== 'ai') })); } })
+      .finally(() => live && setAiStatus(''));
+    return () => { live = false; };
+  }, [file, useAi]);
+  const aiTerms = config.aiFile === file ? config.aiTerms : null;
   const scan = async () => {
     setBusy(true);
-    try { set(c => ({ ...c, matches: null })); const m = await findSensitive(file, types, config.terms || ''); set(c => ({ ...c, matches: m })); }
+    try { set(c => ({ ...c, matches: null })); const m = await findSensitive(file, types, config.terms || '', aiTerms); set(c => ({ ...c, matches: m })); }
     catch (e) { set(c => ({ ...c, matches: [] })); }
     setBusy(false);
   };
-  useEffect(() => { scan(); }, [file, types.join(), config.terms]);
+  useEffect(() => { if (!(useAi && !aiTerms)) scan(); }, [file, types.join(), config.terms, aiTerms]);
   const toggle = i => set(c => ({ ...c, matches: c.matches.map((m, k) => k === i ? { ...m, on: !m.on } : m) }));
   const matches = config.matches || [];
+  const working = busy || !!aiStatus;
   return (
     <div className="space-y-4">
       <div>
@@ -258,12 +351,22 @@ function RedactPanel({ file, config, set }) {
               <input type="checkbox" checked={types.includes(k)} onChange={e => set(c => ({ ...c, redactTypes: e.target.checked ? [...types, k] : types.filter(x => x !== k) }))}/>{t.label}
             </label>
           ))}
+          <label className="flex items-start gap-2 text-sm sm:col-span-2" style={{color:'var(--text)'}} title={gpu && !gpu.ok ? gpu.reason : ''}>
+            <input type="checkbox" className="mt-1" data-testid="redact-ai" disabled={gpu ? !gpu.ok : true} checked={useAi} onChange={e => set(c => ({ ...c, redactTypes: e.target.checked ? [...types, 'ai'] : types.filter(x => x !== 'ai') }))}/>
+            <span>Names, addresses and organisations <span className="text-[10px] text-blue-400 font-medium">ON-DEVICE AI</span>
+              <span className="block text-xs" style={{color:'var(--muted)'}}>{gpu && !gpu.ok ? gpu.reason : 'Uses the AI model in your browser (one-time download). Check the results: AI can miss things.'}</span></span>
+          </label>
         </div>
       </div>
       <div><label className="block text-xs font-medium mb-1" style={{color:'var(--muted)'}}>Also redact these words or names (comma-separated)</label>
         <input className="inp" defaultValue={config.terms || ''} onBlur={e => set(c => ({ ...c, terms: e.target.value }))} placeholder="e.g. Jane Doe, Project Falcon"/></div>
+      <label className="flex items-center gap-2 text-sm" style={{color:'var(--text)'}}>
+        <input type="checkbox" checked={!config.keepAnnots} onChange={e => set(c => ({ ...c, keepAnnots: !e.target.checked }))}/>
+        Also remove comments, links and form fields (recommended)
+      </label>
+      {aiErr && <p className="text-xs" style={{color:'var(--err-text)'}}>{aiErr}</p>}
       <div className="rounded-xl p-3" style={{background:'var(--bg-input)'}}>
-        {busy ? <p className="text-sm" style={{color:'var(--muted)'}}>Scanning your document on this device…</p>
+        {working ? <p className="text-sm" style={{color:'var(--muted)'}} aria-live="polite">{aiStatus || 'Scanning your document on this device…'}</p>
           : matches.length ? <>
             <p className="text-xs mb-2" style={{color:'var(--muted)'}}>Found {matches.length}. Untick anything you want to keep.</p>
             <div className="max-h-64 overflow-y-auto space-y-1">
@@ -271,12 +374,13 @@ function RedactPanel({ file, config, set }) {
                 <label key={i} className="flex items-center gap-2 text-sm" style={{color:'var(--text)'}}>
                   <input type="checkbox" checked={m.on !== false} onChange={() => toggle(i)}/>
                   <span className="font-mono truncate" style={{background: m.on !== false ? '#000' : 'transparent', color: m.on !== false ? '#fff' : 'var(--text)', padding:'0 4px', borderRadius:3}}>{m.text}</span>
-                  <span className="text-xs ml-auto shrink-0" style={{color:'var(--muted)'}}>p.{m.page} · {m.type === 'custom' ? 'your word' : REDACT_TYPES[m.type].label.toLowerCase()}</span>
+                  <span className="text-xs ml-auto shrink-0" style={{color:'var(--muted)'}}>p.{m.page} · {typeLabel(m.type)}</span>
                 </label>
               ))}
             </div></>
           : <p className="text-sm" style={{color:'var(--muted)'}}>Nothing sensitive found with these settings. Add words above, or tick more types. Scanned pages need OCR PDF first.</p>}
       </div>
+      <p className="text-[11px]" style={{color:'var(--muted)'}}>Pages with redactions are rebuilt as images. The whole file is then copied into a clean PDF without metadata, attachments or scripts, and read back to check that nothing you redacted can still be found.</p>
     </div>
   );
 }

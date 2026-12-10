@@ -324,6 +324,15 @@ if (process.env.GOOGLE_CLIENT_ID && !OAuth2Client) {
 app.use(compression());
 app.use(cors());
 app.use(morgan('combined'));
+/* Optional mirror for the on-device AI model files, for offices that block
+   Hugging Face or GitHub. Must be an https origin (path allowed). */
+const AI_MODEL_MIRROR = (() => {
+  const v = (process.env.AI_MODEL_MIRROR || '').trim().replace(/\/+$/, '');
+  if (!v) return null;
+  try { const u = new URL(v); if (u.protocol !== 'https:') throw new Error('not https'); return v; }
+  catch (e) { console.warn('[ai] AI_MODEL_MIRROR ignored:', e.message); return null; }
+})();
+
 app.use(helmet({
   contentSecurityPolicy: {
     directives: {
@@ -342,7 +351,8 @@ app.use(helmet({
       connectSrc: ["'self'",'https://accounts.google.com','cdnjs.cloudflare.com','unpkg.com','cdn.tailwindcss.com','fonts.googleapis.com','fonts.gstatic.com',
         'https://login.microsoftonline.com','https://huggingface.co','https://*.huggingface.co','https://*.hf.co','https://raw.githubusercontent.com',
         // Cloud import downloads the picked file directly into the browser.
-        'https://www.googleapis.com','https://*.dropboxusercontent.com'],
+        'https://www.googleapis.com','https://*.dropboxusercontent.com',
+        ...(AI_MODEL_MIRROR ? [new URL(AI_MODEL_MIRROR).origin] : [])],
       frameSrc:   ["'self'",'https://accounts.google.com','https://docs.google.com','https://www.dropbox.com'],
       workerSrc:  ["'self'",'blob:','cdnjs.cloudflare.com'],
     },
@@ -661,6 +671,8 @@ app.get('/api/config', (req, res) => {
     // Optional cloud import. Files go from Drive/Dropbox straight to the browser.
     googlePickerApiKey: googleClient ? (process.env.GOOGLE_PICKER_API_KEY || null) : null,
     dropboxAppKey: process.env.DROPBOX_APP_KEY || null,
+    // Optional mirror for the on-device AI model files (see .env.example).
+    aiModelMirror: AI_MODEL_MIRROR,
   });
 });
 

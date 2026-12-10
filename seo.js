@@ -255,7 +255,8 @@ const PAGES = {
     intro: 'Smart Redact scans your document for personal and financial details, lets you choose what to hide, and removes it for good. Many tools only draw a black box over text that can still be copied; we rebuild the affected pages so the text is gone.',
     steps: ['Choose a PDF.', 'Review what was found and add any names or words of your own.', 'Download the redacted PDF.'],
     faq: [
-      ['Is the redacted text really gone?', 'Yes. Pages with redactions are rebuilt as images with the areas blacked out, and document metadata is cleared.'],
+      ['Is the redacted text really gone?', 'Yes. Pages with redactions are rebuilt as images with the areas blacked out. The whole file is then copied into a clean PDF without metadata, attachments or scripts, and read back to check that nothing you redacted can still be found.'],
+      ['Can it find names and addresses?', 'Yes, if you turn on the on-device AI option. It suggests names, addresses and organisations, and you review the list before anything is removed.'],
       ['Why does this matter for privacy?', 'You are redacting because the document is sensitive. Here it never leaves your device.'],
     ],
     local: true,

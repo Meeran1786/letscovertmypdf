@@ -224,19 +224,129 @@ function CitedText({ text, onPage }) {
         const m = /^\[p\.?\s*(\d+)\]$/i.exec(p);
         if (!m) return <span key={i}>{p.replace(/\*\*/g,'')}</span>;
         const n = parseInt(m[1], 10);
-        return <button key={i} onClick={() => onPage(n)} className="inline-flex items-center mx-0.5 px-1.5 rounded text-[11px] font-semibold align-baseline hover:bg-blue-600 hover:text-white transition-colors"
-          style={{background:'rgba(37,99,235,0.15)', color:'var(--c-blue)'}} title={`Open page ${n}`}>p.{n}</button>;
+        // The claim this citation backs: the text since the previous citation or line break.
+        const claim = ((parts[i - 1] || '').split(/\n|(?<=[.!?])\s/).filter(x => x.trim()).pop() || '').replace(/^[\s•*-]+/, '');
+        return <button key={i} onClick={() => onPage(n, claim)} className="inline-flex items-center mx-0.5 px-1.5 rounded text-[11px] font-semibold align-baseline hover:bg-blue-600 hover:text-white transition-colors"
+          style={{background:'rgba(37,99,235,0.15)', color:'var(--c-blue)'}} title={`Show page ${n}`} aria-label={`Show source on page ${n}`}>p.{n}</button>;
       })}
     </div>
   );
 }
 
-function AiModeSwitch({ mode, setMode, support, cached, loading, progress, progressText, onLoad }) {
+/* Source viewer beside the answers: renders the cited page on this device and
+   highlights the lines that share the most words with the cited claim. */
+const STOP = new Set('the and for with that this from are was were have has had not but you your our their its into than then them they will would can could should about which what when where who whom been being also only such more most other some any each per via'.split(' '));
+const wordsOf = s => (String(s).toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}.,'-]*/gu) || []).map(w => w.replace(/[.,]+$/, '')).filter(w => w.length > 2 && !STOP.has(w));
+function SourceViewer({ bytes, page, claim, numPages, onPage, onClose }) {
+  const canvasRef = useRef(null);
+  const [marks, setMarks] = useState([]);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const [busy, setBusy] = useState(true);
+  const pdfRef = useRef(null);
+  useEffect(() => { pdfRef.current = pdfjsLib.getDocument({ data: new Uint8Array(bytes).slice() }).promise; }, [bytes]);
+  useEffect(() => {
+    let live = true; setBusy(true);
+    (async () => {
+      const pdf = await pdfRef.current;
+      const pg = await pdf.getPage(Math.min(Math.max(1, page), pdf.numPages));
+      const vp = pg.getViewport({ scale: 1.6 });
+      const c = canvasRef.current; if (!c || !live) return;
+      c.width = vp.width; c.height = vp.height;
+      await pg.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+      const want = new Set(wordsOf(claim));
+      const items = (await pg.getTextContent()).items.filter(it => it.str && it.str.trim());
+      const scored = items.map(it => { const w = wordsOf(it.str); const hit = w.filter(x => want.has(x)).length; return { it, hit, score: w.length ? hit / Math.sqrt(w.length) : 0 }; });
+      const best = Math.max(0, ...scored.map(x => x.score));
+      const picked = want.size && best > 0 ? scored.filter(x => x.hit >= 1 && x.score >= best * 0.6) : [];
+      if (!live) return;
+      setMarks(picked.slice(0, 12).map(({ it }) => {
+        const h = Math.hypot(it.transform[2], it.transform[3]) || 10;
+        const [x1, y1, x2, y2] = vp.convertToViewportRectangle([it.transform[4], it.transform[5] - h * 0.25, it.transform[4] + it.width, it.transform[5] + h]);
+        return { x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1) };
+      }));
+      setSize({ w: vp.width, h: vp.height }); setBusy(false);
+      const first = picked[0];
+      if (first && c.parentElement) { const [, y] = vp.convertToViewportPoint(0, first.it.transform[5]); c.parentElement.parentElement.scrollTop = Math.max(0, (y / vp.height) * c.parentElement.offsetHeight - 120); }
+    })().catch(() => setBusy(false));
+    return () => { live = false; };
+  }, [bytes, page, claim]);
+  return (
+    <div className="card p-0 overflow-hidden flex flex-col" style={{height:'min(80vh, 900px)'}} data-testid="source-viewer">
+      <div className="flex items-center justify-between px-3 py-2 text-xs" style={{borderBottom:'1px solid var(--border)', color:'var(--muted)'}}>
+        <div className="flex items-center gap-1 shrink-0">
+          <button onClick={() => onPage(page - 1, '')} disabled={page <= 1} className="px-2 py-1 rounded disabled:opacity-40" aria-label="Previous page">‹</button>
+          <span className="whitespace-nowrap" style={{color:'var(--text)'}}>Page {page}{numPages ? ` of ${numPages}` : ''}</span>
+          <button onClick={() => onPage(page + 1, '')} disabled={numPages && page >= numPages} className="px-2 py-1 rounded disabled:opacity-40" aria-label="Next page">›</button>
+        </div>
+        <span className="truncate mx-2">{claim ? `Highlighted: lines that match “${claim.slice(0, 50)}${claim.length > 50 ? '…' : ''}”` : 'Source page'}</span>
+        <button onClick={onClose} className="px-2 py-1 rounded" aria-label="Close source viewer">✕</button>
+      </div>
+      <div className="flex-1 overflow-auto p-3" style={{background:'rgba(0,0,0,0.2)'}}>
+        <div className="relative mx-auto" style={{maxWidth:'100%', width: size.w || undefined}}>
+          <canvas ref={canvasRef} className="w-full h-auto rounded shadow-xl block" aria-label={`Page ${page}`}/>
+          {!busy && size.w > 0 && marks.map((m, i) => (
+            <div key={i} className="absolute pointer-events-none rounded-sm" data-testid="cite-mark"
+              style={{left:`${m.x / size.w * 100}%`, top:`${m.y / size.h * 100}%`, width:`${m.w / size.w * 100}%`, height:`${m.h / size.h * 100}%`, background:'rgba(250,204,21,0.38)', outline:'1px solid rgba(234,179,8,0.8)'}}/>
+          ))}
+          {busy && <div className="absolute inset-0 flex items-center justify-center"><div className="w-7 h-7 border-2 border-blue-500 border-t-transparent rounded-full animate-spin"/></div>}
+        </div>
+      </div>
+    </div>
+  );
+}
+const useWide = () => { const q = '(min-width: 1024px)'; const [w, setW] = useState(() => window.matchMedia(q).matches); useEffect(() => { const m = window.matchMedia(q); const f = () => setW(m.matches); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, []); return w; };
+
+const fmtGB = (mb) => mb >= 1000 ? `${Math.round(mb / 100) / 10} GB` : `${mb} MB`;
+const fmtEta = (s) => s == null ? '' : s < 60 ? ` About ${s}s left.` : ` About ${Math.round(s / 60)} min left.`;
+
+/** Device readiness: what the on-device AI needs, checked before any download. */
+function AiReadiness({ report, tier, onTier, loading, onRemove }) {
+  if (!report) return <p className="text-[11px]" style={{color:'var(--muted)'}}>Checking this device…</p>;
+  const row = (ok, text) => (
+    <li className="flex items-start gap-1.5"><span className={ok ? 'text-emerald-400' : 'text-amber-400'} aria-hidden="true">{ok ? '✓' : '!'}</span><span>{text}</span></li>
+  );
+  return (
+    <div className="space-y-2" data-testid="ai-readiness">
+      <div role="radiogroup" aria-label="AI model" className="grid grid-cols-2 gap-2">
+        {Object.entries(report.tiers).map(([k, t]) => {
+          const on = tier === k;
+          return (
+            <button key={k} role="radio" aria-checked={on} disabled={loading || !report.gpu} onClick={() => onTier(k)}
+              className="p-2 rounded-lg text-left disabled:opacity-50"
+              style={{background:on?'rgba(37,99,235,0.15)':'var(--bg-input)', border:`1px solid ${on?'#2563EB':'var(--border-s)'}`}}>
+              <p className="text-xs font-semibold" style={{color:'var(--text)'}}>{t.label} {t.cached && <span className="text-[10px] text-emerald-400 font-medium">downloaded</span>}</p>
+              <p className="text-[11px]" style={{color:'var(--muted)'}}>{k === 'fast' ? 'Quicker answers. ' : 'Better at long or tricky documents. '}{t.cached ? 'Ready to use.' : `${fmtGB(t.sizeMB)} one-time download.`}</p>
+            </button>
+          );
+        })}
+      </div>
+      <ul className="text-[11px] space-y-0.5" style={{color:'var(--muted)'}}>
+        {row(report.gpu, report.gpu ? `Graphics: WebGPU available${report.f16 ? ' (fast 16-bit mode)' : ''}.` : report.gpuReason)}
+        {report.memoryGB != null && row(report.memoryGB >= (tier === 'accurate' ? 8 : 4), `Memory: this browser reports ${report.memoryGB} GB or more.`)}
+        {report.freeMB != null && row(report.tiers[tier].cached || report.freeMB >= report.tiers[tier].sizeMB * 1.2, `Browser storage: ${fmtGB(report.freeMB)} free.`)}
+        {report.tiers[tier].problems.filter(p => !/storage|memory|WebGPU|adapter|browser/i.test(p)).map(p => row(false, p))}
+        {report.mirror && row(true, 'Model files come from this organisation\'s own mirror.')}
+      </ul>
+      {report.tiers[tier].cached && !loading && (
+        <button onClick={() => onRemove(tier)} className="text-[11px] underline" style={{color:'var(--muted)'}}>Remove the {report.tiers[tier].label} model from this browser</button>
+      )}
+    </div>
+  );
+}
+
+function AiModeSwitch({ mode, setMode, support, cached, loading, progress, progressText, eta, onLoad, onTierChange }) {
+  const [report, setReport] = useState(null);
+  const [tier, setTierState] = useState(LCP.getTier());
+  const refresh = useCallback(() => { LCP.deviceReport().then(setReport).catch(() => {}); }, []);
+  useEffect(() => { refresh(); }, [refresh, cached]);
+  const pickTier = (t) => { LCP.setTier(t); setTierState(t); onTierChange && onTierChange(t); refresh(); };
+  const remove = async (t) => { try { await LCP.removeModel(t); } catch {} onTierChange && onTierChange(t); refresh(); };
+  const size = report ? fmtGB(report.tiers[tier].sizeMB) : '~1 GB';
   return (
     <div className="card p-4 space-y-3">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         {[['quick','Instant','Pulls the exact sentences from your document. Works on any device, offline.'],
-          ['smart','Smart AI','Writes answers with an AI model that runs on this device. One-time ~1 GB download.']].map(([k,l,d]) => {
+          ['smart','Smart AI',`Writes answers with an AI model that runs on this device. ${cached ? 'Already downloaded.' : `One-time ${size} download.`}`]].map(([k,l,d]) => {
           const disabled = k === 'smart' && support && !support.ok;
           const on = mode === k;
           return (
@@ -249,12 +359,14 @@ function AiModeSwitch({ mode, setMode, support, cached, loading, progress, progr
           );
         })}
       </div>
+      {mode === 'smart' && <AiReadiness report={report} tier={tier} onTier={pickTier} loading={loading} onRemove={remove}/>}
       {loading && (
         <div>
-          <div className="w-full rounded-full h-1.5 overflow-hidden" style={{background:'var(--bg-input)'}}>
+          <div className="w-full rounded-full h-1.5 overflow-hidden" style={{background:'var(--bg-input)'}} role="progressbar" aria-valuenow={Math.round(progress*100)} aria-valuemin="0" aria-valuemax="100" aria-label="AI model download">
             <div className="progress-bar h-full rounded-full transition-all" style={{width:`${Math.round(progress*100)}%`}}/>
           </div>
-          <p className="text-[11px] mt-1 truncate" style={{color:'var(--muted)'}}>{progressText || 'Preparing the on-device model…'} The model is saved in your browser, so this only happens once.</p>
+          <p className="text-[11px] mt-1" style={{color:'var(--muted)'}}>{Math.round(progress*100)}%.{fmtEta(eta)} {cached ? 'Loading the model from this browser.' : 'The model is saved in your browser, so this only happens once.'} Your document never leaves this device.</p>
+          {progressText && <p className="text-[10px] truncate opacity-70" style={{color:'var(--muted)'}}>{progressText}</p>}
         </div>
       )}
     </div>
@@ -273,8 +385,11 @@ function AiWorkspace({ tool, file, onQuota, onError }) {
   const [cached, setCached] = useState(false);
   const [modelLoading, setModelLoading] = useState(false);
   const [modelReady, setModelReady] = useState(false);
-  const [mp, setMp] = useState(0); const [mpText, setMpText] = useState('');
-  const [previewPage, setPreviewPage] = useState(null);
+  const [mp, setMp] = useState(0); const [mpText, setMpText] = useState(''); const [eta, setEta] = useState(null);
+  const [previewPage, setPreviewPageRaw] = useState(null);
+  const [claim, setClaim] = useState('');
+  const setPreviewPage = (n, c = '') => { setPreviewPageRaw(n); setClaim(c || ''); };
+  const wide = useWide();
   const [summary, setSummary] = useState(null);
   const [busy, setBusy] = useState(false);
   const [busyText, setBusyText] = useState('');
@@ -312,7 +427,7 @@ function AiWorkspace({ tool, file, onQuota, onError }) {
   const loadModel = async () => {
     if (modelReady || modelLoading) return;
     setModelLoading(true);
-    try { await LCP.loadModel((p, t) => { setMp(p); setMpText(t); }); setModelReady(true); setCached(true); }
+    try { await LCP.loadModel((p, t, e) => { setMp(p); setMpText(t); setEta(e); }); setModelReady(true); setCached(true); }
     catch (e) { setMode('quick'); onError(new Error(`The on-device AI could not start: ${e.message}`)); }
     setModelLoading(false);
   };
@@ -371,9 +486,12 @@ function AiWorkspace({ tool, file, onQuota, onError }) {
   );
 
   const suggestions = ['What is this document about?', 'List the key dates and deadlines', 'Who are the people or organisations involved?', 'What are the amounts or prices mentioned?'];
+  const split = wide && previewPage && docBytes;
   return (
-    <div className="space-y-4 anim-up">
-      <AiModeSwitch mode={mode} setMode={setMode} support={support} cached={cached} loading={modelLoading} progress={mp} progressText={mpText} onLoad={loadModel}/>
+    <div className={split ? 'grid gap-4 items-start' : ''} style={split ? { width: 'min(1240px, calc(100vw - 3rem))', marginLeft: 'calc(50% - min(620px, 50vw - 1.5rem))', gridTemplateColumns: 'minmax(0,5fr) minmax(0,6fr)' } : undefined}>
+    <div className="space-y-4 anim-up min-w-0">
+      <AiModeSwitch mode={mode} setMode={setMode} support={support} cached={cached} loading={modelLoading} progress={mp} progressText={mpText} eta={eta} onLoad={loadModel}
+        onTierChange={() => { setModelReady(false); LCP.modelCached().then(setCached); }}/>
 
       {tool.id === 'summarize' && (
         <div className="card p-5 space-y-3">
@@ -414,7 +532,9 @@ function AiWorkspace({ tool, file, onQuota, onError }) {
           <p className="text-[11px]" style={{color:'var(--subtle)'}}>Your document and questions never leave this device.</p>
         </div>
       )}
-      {previewPage && docBytes && <PreviewModal pdfBytes={docBytes} initialPage={previewPage} onClose={() => setPreviewPage(null)} downloadName={`${file.name} · page ${previewPage}`}/>}
+      {previewPage && docBytes && !wide && <PreviewModal pdfBytes={docBytes} initialPage={previewPage} onClose={() => setPreviewPage(null)} downloadName={`${file.name} · page ${previewPage}`}/>}
+    </div>
+    {split && <div className="sticky top-20"><SourceViewer bytes={docBytes} page={previewPage} claim={claim} numPages={pages.length} onPage={setPreviewPage} onClose={() => setPreviewPage(null)}/></div>}
     </div>
   );
 }
