@@ -52,13 +52,13 @@
       title: 'PDF Tools for Small Business — Invoices, Contracts and Proposals',
       h1: 'PDF tools for small and medium businesses',
       desc: 'Pull invoice data into Excel, review contracts, sign, watermark and compress business PDFs. Files stay on your device. Business licences available.',
-      intro: 'Small teams handle invoices, quotes, contracts and HR paperwork every day, usually without an IT department to vet tools. LetsConvertPDF keeps those files on the device that opened them and needs a verified Google account for every user.',
+      intro: 'Small teams handle invoices, quotes, contracts and HR paperwork every day, usually without an IT department to vet tools. LetsConvertPDF keeps those files on the device that opened them. Everyday tools need no sign-up; Pro tools use a verified Google, Microsoft or work-email account.',
       needs: [
         ['Less data entry', 'Pull dates, totals and line items from invoices and receipts straight into an Excel sheet.'],
         ['Check before you sign', 'Flag risky clauses, missing blanks and unsigned pages in a contract, then sign it in place.'],
         ['Look professional', 'Add your logo as a watermark, headers and page numbers, and send files small enough for email.'],
       ],
-      tools: ['pdf-data-to-excel', 'review-contract', 'sign-pdf', 'watermark-pdf', 'compress-pdf', 'pdf-to-word', 'add-header-footer-to-pdf', 'pdf-workflows'],
+      tools: ['pdf-data-to-excel', 'cross-check-documents', 'review-contract', 'sign-pdf', 'watermark-pdf', 'compress-pdf', 'pdf-to-word', 'pdf-workflows'],
       faq: [
         ['Can my whole team use it?', 'Yes. On-device tools need no account. For server conversions each person signs in with Google, Microsoft or their work email. For unlimited use and team seats, see the Business plan on our Plans page.'],
         ['Does it work with Google Workspace or Microsoft 365?', 'Yes. You can sign in with Google (including Google Workspace), Microsoft (including Microsoft 365 work accounts) or a link sent to your work email.'],
@@ -93,7 +93,7 @@
         ['Work with scans', 'Make scanned statements and vouchers searchable so you can find any figure in seconds.'],
         ['Share working papers safely', 'Redact client identifiers, remove metadata, watermark drafts and protect files with a password.'],
       ],
-      tools: ['pdf-data-to-excel', 'pdf-to-excel', 'ocr-pdf', 'redact-pdf', 'protect-pdf', 'watermark-pdf', 'compare-pdf', 'pdf-to-pdfa'],
+      tools: ['bank-statement-to-excel', 'cross-check-documents', 'pdf-data-to-excel', 'pdf-to-excel', 'ocr-pdf', 'redact-pdf', 'protect-pdf', 'compare-pdf'],
       faq: [
         ['Which tools upload files?', 'Only PDF to Excel (the full converter), Word, PowerPoint, PDF/A and HTML conversions use our server, over HTTPS, and files are deleted within 60 seconds. Invoice and table extraction to Excel runs on your device.'],
         ['Can our firm get a licence?', 'Yes. Ask us about a business licence using the chat button, and we will set up seats for your team.'],
@@ -110,7 +110,7 @@
         ['Mask before you share', 'Redact account and ID numbers properly and remove hidden metadata before files go outside the bank.'],
         ['Archive correctly', 'Convert records to PDF/A for long-term archiving, and flatten forms so they cannot be changed.'],
       ],
-      tools: ['redact-pdf', 'ocr-pdf', 'merge-pdf', 'compress-pdf', 'sanitize-pdf', 'remove-pdf-metadata', 'flatten-pdf', 'pdf-to-pdfa'],
+      tools: ['bank-statement-to-excel', 'redact-pdf', 'cross-check-documents', 'ocr-pdf', 'merge-pdf', 'compress-pdf', 'sanitize-pdf', 'pdf-to-pdfa'],
       faq: [
         ['Can we block tools that use a server?', 'A strict on-device-only policy for business licences is on our roadmap. Today, each tool is clearly badged "On your device" or "Secure server", and only office-format and PDF/A conversions use the server.'],
         ['Are you SOC 2 or ISO 27001 certified?', 'Not yet. Both are on our roadmap. Our trust page lists exactly what protects your files today.'],
@@ -121,7 +121,7 @@
       title: 'Enterprise PDF Tools — Private by Design, Verified Sign-In',
       h1: 'PDF tools for corporates and enterprises',
       desc: 'Give every employee PDF tools and private on-device AI without sending company files to a third party. Microsoft 365 or Google Workspace sign-in and business licences.',
-      intro: 'Employees will use free PDF websites whether IT approves or not, and each one may keep a copy of a confidential file. LetsConvertPDF gives them the same tools, with processing on their own device and a verified Google account behind every use.',
+      intro: 'Employees will use free PDF websites whether IT approves or not, and each one may keep a copy of a confidential file. LetsConvertPDF gives them the same tools, with processing on their own device, and verified Google, Microsoft or work-email sign-in for Pro tools and team features.',
       needs: [
         ['Stop shadow uploads', 'Merging, compressing, signing and AI summaries happen on the employee\'s computer, so files do not leave the company.'],
         ['One sign-in', 'Users sign in with their Microsoft 365 or Google Workspace account, or a work-email link. No new passwords to manage or leak.'],

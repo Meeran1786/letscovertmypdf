@@ -166,7 +166,7 @@ const DEFAULT_SETTINGS = {
   version: 2,
   costPerUse: 10,  // basic tools
   heavyCost: 25,   // tools listed in heavyTools
-  heavyTools: ['chat', 'translate', 'review', 'extract', 'summarize', 'ocr', 'redact', 'compare'],
+  heavyTools: ['chat', 'translate', 'review', 'extract', 'summarize', 'ocr', 'redact', 'compare', 'crosscheck', 'bank'],
   toolCosts: {},   // { toolId: credits } overrides both of the above for that tool
   warnAtPercent: 80, // show the upgrade prompt once this much of the month's credits is used
   plans: {
@@ -324,6 +324,15 @@ if (process.env.GOOGLE_CLIENT_ID && !OAuth2Client) {
 app.use(compression());
 app.use(cors());
 app.use(morgan('combined'));
+/* Optional mirror for the on-device AI model files, for offices that block
+   Hugging Face or GitHub. Must be an https origin (path allowed). */
+const AI_MODEL_MIRROR = (() => {
+  const v = (process.env.AI_MODEL_MIRROR || '').trim().replace(/\/+$/, '');
+  if (!v) return null;
+  try { const u = new URL(v); if (u.protocol !== 'https:') throw new Error('not https'); return v; }
+  catch (e) { console.warn('[ai] AI_MODEL_MIRROR ignored:', e.message); return null; }
+})();
+
 app.use(helmet({
   contentSecurityPolicy: {
     directives: {
@@ -342,7 +351,8 @@ app.use(helmet({
       connectSrc: ["'self'",'https://accounts.google.com','cdnjs.cloudflare.com','unpkg.com','cdn.tailwindcss.com','fonts.googleapis.com','fonts.gstatic.com',
         'https://login.microsoftonline.com','https://huggingface.co','https://*.huggingface.co','https://*.hf.co','https://raw.githubusercontent.com',
         // Cloud import downloads the picked file directly into the browser.
-        'https://www.googleapis.com','https://*.dropboxusercontent.com'],
+        'https://www.googleapis.com','https://*.dropboxusercontent.com',
+        ...(AI_MODEL_MIRROR ? [new URL(AI_MODEL_MIRROR).origin] : [])],
       frameSrc:   ["'self'",'https://accounts.google.com','https://docs.google.com','https://www.dropbox.com'],
       workerSrc:  ["'self'",'blob:','cdnjs.cloudflare.com'],
     },
@@ -618,6 +628,40 @@ app.post('/api/upgrade-request', requireUser, (req, res) => {
   res.json({ ok: true });
 });
 
+/* Saved workflows (Pro): the recipe only, never files or passwords. Kept on the
+   account so they follow the user to other devices. */
+const FLOW_OPS = new Set(['compress', 'rotate', 'watermark', 'pagenumbers', 'flatten', 'ocr', 'protect', 'repair', 'crop', 'redact', 'removeblank', 'reverse', 'removeannots', 'removemeta', 'sanitize', 'greyscale', 'linearize', 'resize']);
+function cleanFlows(list) {
+  if (!Array.isArray(list)) return null;
+  const out = [];
+  for (const f of list.slice(0, 50)) {
+    const name = String(f && f.name || '').trim().slice(0, 60);
+    if (!name || !Array.isArray(f.steps)) continue;
+    const steps = [];
+    for (const st of f.steps.slice(0, 20)) {
+      if (!st || !FLOW_OPS.has(st.op)) continue;
+      const clean = { op: st.op };
+      for (const [k, v] of Object.entries(st)) {
+        if (k === 'op' || k === 'password' || !/^[a-zA-Z]{1,20}$/.test(k)) continue;
+        if (typeof v === 'boolean' || (typeof v === 'number' && isFinite(v))) clean[k] = v;
+        else if (typeof v === 'string') clean[k] = v.slice(0, 200);
+        else if (Array.isArray(v)) clean[k] = v.filter(x => typeof x === 'string').slice(0, 20).map(x => x.slice(0, 40));
+      }
+      steps.push(clean);
+    }
+    if (steps.length) out.push({ name, merge: !!f.merge, steps, updated: new Date().toISOString() });
+  }
+  return out;
+}
+app.get('/api/me/workflows', requireUser, (req, res) => res.json({ workflows: users[req.userEmail].workflows || [] }));
+app.put('/api/me/workflows', requireUser, (req, res) => {
+  const flows = cleanFlows(req.body && req.body.workflows);
+  if (!flows) return res.status(400).json({ error: 'Send a list of workflows.' });
+  users[req.userEmail].workflows = flows;
+  saveUsers();
+  res.json({ workflows: flows });
+});
+
 /* First sign-in: the user says whether they are a student, an individual or a business. */
 app.post('/api/me/profile', requireUser, (req, res) => {
   const type = String(req.body?.userType || '');
@@ -661,6 +705,8 @@ app.get('/api/config', (req, res) => {
     // Optional cloud import. Files go from Drive/Dropbox straight to the browser.
     googlePickerApiKey: googleClient ? (process.env.GOOGLE_PICKER_API_KEY || null) : null,
     dropboxAppKey: process.env.DROPBOX_APP_KEY || null,
+    // Optional mirror for the on-device AI model files (see .env.example).
+    aiModelMirror: AI_MODEL_MIRROR,
   });
 });
 

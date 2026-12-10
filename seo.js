@@ -255,7 +255,8 @@ const PAGES = {
     intro: 'Smart Redact scans your document for personal and financial details, lets you choose what to hide, and removes it for good. Many tools only draw a black box over text that can still be copied; we rebuild the affected pages so the text is gone.',
     steps: ['Choose a PDF.', 'Review what was found and add any names or words of your own.', 'Download the redacted PDF.'],
     faq: [
-      ['Is the redacted text really gone?', 'Yes. Pages with redactions are rebuilt as images with the areas blacked out, and document metadata is cleared.'],
+      ['Is the redacted text really gone?', 'Yes. Pages with redactions are rebuilt as images with the areas blacked out. The whole file is then copied into a clean PDF without metadata, attachments or scripts, and read back to check that nothing you redacted can still be found.'],
+      ['Can it find names and addresses?', 'Yes, if you turn on the on-device AI option. It suggests names, addresses and organisations, and you review the list before anything is removed.'],
       ['Why does this matter for privacy?', 'You are redacting because the document is sensitive. Here it never leaves your device.'],
     ],
     local: true,
@@ -282,6 +283,32 @@ const PAGES = {
     faq: [
       ['Is this legal advice?', 'No. It is a checklist to help you spot things worth asking about. For important agreements, talk to a lawyer.'],
       ['Is my contract uploaded?', 'No. The review runs entirely in your browser.'],
+    ],
+    local: true,
+  },
+  'bank-statement-to-excel': {
+    title: 'Bank Statement to Excel with Reconciliation — On Your Device',
+    h1: 'Convert bank statements to Excel and check the balances',
+    desc: 'Turn PDF bank statements into Excel rows (date, description, debit, credit, balance) and check that opening plus credits minus debits equals the closing balance. Runs on your device.',
+    intro: 'Bank statements are some of the most sensitive files you have. This tool reads them in your browser, rebuilds the transaction table across every page, and reconciles it: each row\'s running balance must follow from the row before, and the totals must reach the closing balance. Rows that do not add up are highlighted so you can check them before the data goes into your books.',
+    steps: ['Sign in and choose one or more statement PDFs.', 'Check the reconciliation result and any highlighted rows.', 'Download the Excel file.'],
+    faq: [
+      ['Is my bank statement uploaded?', 'No. It is read and reconciled in your browser. Your account is only used for credits.'],
+      ['Which banks does it support?', 'Any statement with a table that has a date column and debit, credit, amount or balance columns. Scanned statements are read with on-device text recognition first.'],
+      ['What does reconciled mean here?', 'Opening balance plus credits minus debits equals the closing balance, and every running balance follows from the row before.'],
+    ],
+    local: true,
+  },
+  'cross-check-documents': {
+    title: 'Cross-check Invoices, POs and Delivery Notes — Three-Way Match',
+    h1: 'Cross-check a PO, invoice and delivery note',
+    desc: 'Three-way match on your device: compare totals, tax, quantities and unit prices across purchase orders, invoices and delivery notes, and check each file\'s arithmetic.',
+    intro: 'Drop a purchase order, the supplier\'s invoice and the delivery note. The tool reads each one on your device, matches the line items, checks that quantities and prices agree and that every total adds up, then lists what matches and what does not, with links to the page. Download the findings as an Excel report for your approval file.',
+    steps: ['Sign in and choose two or more PDFs.', 'Review the mismatches and open the linked pages.', 'Download the Excel report.'],
+    faq: [
+      ['Are my documents uploaded?', 'No. Reading, matching and the report all happen in your browser. Your account is only used for credits.'],
+      ['Why does it need an account?', 'Cross-check is a Pro tool. It still runs on your device, but it uses credits, so it needs a free account.'],
+      ['What if a document is a scan?', 'Scans are read with on-device text recognition first. Check the page links, because recognition can misread numbers.'],
     ],
     local: true,
   },

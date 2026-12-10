@@ -21,7 +21,7 @@ function HowItWorks({ tool }) {
   useEffect(() => { let on = true; loadHowto().then(d => on && setData(d)); return () => { on = false; }; }, []);
   const entry = data && data[tool.slug];
   if (!entry || !entry.steps || !entry.steps.filter(Boolean).length) return null;
-  const local = tool.engine === 'client';
+  const local = tool.engine === 'client' && !tool.pro;
   // Only server tools need an account; on-device tools start straight away.
   const steps = [...(local ? [] : [tr('how.signin2', 'Sign in with Google, Microsoft or your work email.')]), ...entry.steps.filter(Boolean)];
   return (

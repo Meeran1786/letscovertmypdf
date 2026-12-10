@@ -485,43 +485,119 @@
   }
 
   /* ───────────── On-device language model (WebLLM + WebGPU) ───────────── */
-  const MODELS = {
-    f16: 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC',
-    f32: 'Qwen2.5-1.5B-Instruct-q4f32_1-MLC',
+  // Two tiers. Fast = Qwen2.5-1.5B (~1 GB download), Accurate = Qwen2.5-3B
+  // (~2 GB). q4f16 needs the shader-f16 GPU feature; q4f32 is the fallback.
+  const TIERS = {
+    fast:     { label: 'Fast',     f16: 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC', f32: 'Qwen2.5-1.5B-Instruct-q4f32_1-MLC', sizeMB: 1000, vram: { f16: 1630, f32: 1890 } },
+    accurate: { label: 'Accurate', f16: 'Qwen2.5-3B-Instruct-q4f16_1-MLC',   f32: 'Qwen2.5-3B-Instruct-q4f32_1-MLC',   sizeMB: 2000, vram: { f16: 2505, f32: 2894 } },
   };
-  let engine = null, enginePromise = null;
+  const TIER_KEY = 'lcpdf-ai-tier';
+  const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+  let engine = null, enginePromise = null, engineModel = null;
+  const tierListeners = new Set();
+
+  function getTier() { const t = lsGet(TIER_KEY); return TIERS[t] ? t : 'fast'; }
+  function setTier(t) {
+    if (!TIERS[t] || t === getTier()) return;
+    lsSet(TIER_KEY, t);
+    tierListeners.forEach(fn => { try { fn(t); } catch {} });
+  }
+  function onTier(fn) { tierListeners.add(fn); return () => tierListeners.delete(fn); }
 
   async function aiSupport() {
     if (!navigator.gpu) return { ok: false, reason: 'Your browser does not support WebGPU. Use a recent Chrome or Edge on a laptop or desktop.' };
     try {
       const adapter = await navigator.gpu.requestAdapter();
       if (!adapter) return { ok: false, reason: 'No compatible graphics adapter was found on this device.' };
-      return { ok: true, f16: adapter.features.has('shader-f16') };
+      return { ok: true, f16: adapter.features.has('shader-f16'), maxBufferMB: Math.round((adapter.limits.maxBufferSize || 0) / 1048576) };
     } catch { return { ok: false, reason: 'WebGPU is turned off in this browser.' }; }
   }
 
-  async function modelCached() {
+  /* Optional self-hosted mirror for the model files, set by the site owner
+     (AI_MODEL_MIRROR). The mirror copies Hugging Face's /mlc-ai/<model>/resolve/main/
+     layout and keeps the WebGPU kernels under /libs/. */
+  let mirrorP = null;
+  function mirror() {
+    if (!mirrorP) mirrorP = fetch('/api/config').then(r => r.ok ? r.json() : {}).then(c => (c.aiModelMirror || '').replace(/\/+$/, '') || null).catch(() => null);
+    return mirrorP;
+  }
+  async function appConfigFor(modelId) {
+    const webllm = await import('/vendor/web-llm/index.js');
+    const base = webllm.prebuiltAppConfig;
+    const m = await mirror();
+    if (!m) return { webllm, appConfig: undefined };
+    const rec = base.model_list.find(r => r.model_id === modelId);
+    const rewritten = { ...rec,
+      model: rec.model.replace('https://huggingface.co', m),
+      model_lib: `${m}/libs/${rec.model_lib.split('/').pop()}` };
+    return { webllm, appConfig: { ...base, model_list: [rewritten] } };
+  }
+
+  function modelFor(tier, sup) { const t = TIERS[tier] || TIERS.fast; return sup && sup.f16 ? t.f16 : t.f32; }
+
+  async function modelCached(tier = getTier()) {
     try {
-      const webllm = await import('/vendor/web-llm/index.js');
       const sup = await aiSupport();
-      return await webllm.hasModelInCache(sup.f16 ? MODELS.f16 : MODELS.f32);
+      const id = modelFor(tier, sup);
+      const { webllm, appConfig } = await appConfigFor(id);
+      return await webllm.hasModelInCache(id, appConfig);
     } catch { return false; }
   }
 
-  async function loadModel(onProgress) {
-    if (engine) return engine;
-    if (!enginePromise) {
-      enginePromise = (async () => {
-        const sup = await aiSupport();
-        if (!sup.ok) throw new Error(sup.reason);
-        const webllm = await import('/vendor/web-llm/index.js');
-        engine = await webllm.CreateMLCEngine(sup.f16 ? MODELS.f16 : MODELS.f32, {
-          initProgressCallback: (r) => onProgress && onProgress(r.progress || 0, r.text || ''),
-        });
-        return engine;
-      })().catch((e) => { enginePromise = null; throw e; });
+  /** Everything the readiness panel shows, checked without downloading. */
+  async function deviceReport() {
+    const sup = await aiSupport();
+    const mem = navigator.deviceMemory || null;          // GB, Chrome only, capped at 8
+    let freeMB = null;
+    try { const e = await navigator.storage.estimate(); freeMB = Math.round(((e.quota || 0) - (e.usage || 0)) / 1048576); } catch {}
+    const tiers = {};
+    for (const k of Object.keys(TIERS)) {
+      const t = TIERS[k];
+      const vram = sup.ok ? t.vram[sup.f16 ? 'f16' : 'f32'] : null;
+      const cached = sup.ok ? await modelCached(k) : false;
+      const problems = [];
+      if (!sup.ok) problems.push(sup.reason);
+      if (freeMB != null && !cached && freeMB < t.sizeMB * 1.2) problems.push(`Not enough free browser storage (about ${Math.round(t.sizeMB / 100) / 10} GB needed).`);
+      if (mem != null && mem < (k === 'accurate' ? 8 : 4)) problems.push(`This device reports ${mem} GB of memory. ${k === 'accurate' ? 'Accurate needs about 8 GB.' : 'Fast works best with 4 GB or more.'}`);
+      tiers[k] = { label: t.label, sizeMB: t.sizeMB, vramMB: vram, cached, ok: sup.ok && problems.length === 0, problems };
     }
+    return { gpu: sup.ok, gpuReason: sup.ok ? null : sup.reason, f16: !!sup.f16, memoryGB: mem, freeMB, tier: getTier(), tiers, mirror: !!(await mirror()) };
+  }
+
+  async function loadModel(onProgress) {
+    const sup = await aiSupport();
+    if (!sup.ok) throw new Error(sup.reason);
+    const id = modelFor(getTier(), sup);
+    if (engine && engineModel === id) return engine;
+    if (enginePromise && engineModel === id) return enginePromise;
+    if (engine && engineModel !== id) { try { await engine.unload(); } catch {} engine = null; }
+    engineModel = id;
+    const started = Date.now();
+    enginePromise = (async () => {
+      const { webllm, appConfig } = await appConfigFor(id);
+      const eng = await webllm.CreateMLCEngine(id, {
+        appConfig,
+        initProgressCallback: (r) => {
+          const p = r.progress || 0;
+          const secs = (Date.now() - started) / 1000;
+          const eta = p > 0.03 && p < 1 ? Math.round(secs * (1 - p) / p) : null;
+          onProgress && onProgress(p, r.text || '', eta);
+        },
+      });
+      if (engineModel === id) engine = eng;
+      return eng;
+    })().catch((e) => { enginePromise = null; engineModel = null; throw e; });
     return enginePromise;
+  }
+
+  /** Delete downloaded model files for one tier (frees browser storage). */
+  async function removeModel(tier) {
+    const sup = await aiSupport();
+    const id = modelFor(tier, sup);
+    const { webllm, appConfig } = await appConfigFor(id);
+    if (engineModel === id) { try { engine && await engine.unload(); } catch {} engine = null; enginePromise = null; engineModel = null; }
+    await webllm.deleteModelAllInfoInCache(id, appConfig);
   }
 
   const SYSTEM = 'You are a careful document assistant inside LetsConvertPDF. Use only the document excerpts you are given. After each fact, cite its page like [p. 3]. If the excerpts do not contain the answer, say so plainly. Be concise.';
@@ -576,7 +652,7 @@
   window.LCP = {
     loadScript, runQpdf, protectPdf, unlockPdf, repairPdf, compressPdf,
     extractText, ocrPdf, buildIndex, search, quickAnswer, quickSummary,
-    aiSupport, modelCached, loadModel, aiAnswer, aiSummary, pagesIn,
+    aiSupport, modelCached, loadModel, aiAnswer, deviceReport, removeModel, getTier, setTier, onTier, AI_TIERS: TIERS, aiSummary, pagesIn,
     complete: stream,
   };
   Object.assign(window.LCP, { OCR_LANGUAGES, ocrLang, setOcrLang });
