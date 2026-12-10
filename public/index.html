@@ -400,6 +400,7 @@ const TOOLS = [
   { id:'chat',     slug:'chat-with-pdf',  label:'Chat with PDF',  desc:'Ask questions and get answers with page references.',  icon:'chat',     cat:'AI',       color:'cyan',    accept:'.pdf',       multi:false, engine:'client', ai:true, isNew:true },
   { id:'translate',slug:'translate-pdf',  label:'Translate PDF',  desc:'Translate into 22 languages and keep the layout, on your device.', icon:'translate', cat:'AI', color:'cyan', accept:'.pdf', multi:false, engine:'client', custom:'translate', isNew:true },
   { id:'review',   slug:'review-contract',label:'Review Contract',desc:'Flag risky clauses, blanks and unsigned pages before you sign.', icon:'review', cat:'AI', color:'cyan', accept:'.pdf', multi:false, engine:'client', custom:'review', isNew:true },
+  { id:'crosscheck', slug:'cross-check-documents', label:'Cross-check Documents', desc:'Match a PO, invoice and delivery note. Flags different totals, quantities and prices.', icon:'compare', cat:'AI', color:'cyan', accept:'.pdf', multi:true, engine:'client', custom:'crosscheck', pro:true, isNew:true },
   { id:'extract',  slug:'pdf-data-to-excel', label:'Invoices to Excel', desc:'Pull tables, invoice and receipt totals into clean Excel rows.', icon:'table', cat:'AI', color:'cyan', accept:'.pdf', multi:true, engine:'client', custom:'extract', isNew:true },
   { id:'summarize',slug:'summarize-pdf',  label:'Summarize PDF',  desc:'Key points and action items in seconds, on your device.', icon:'summary', cat:'AI',     color:'cyan',    accept:'.pdf',       multi:false, engine:'client', ai:true, isNew:true },
   { id:'ocr',      slug:'ocr-pdf',        label:'OCR PDF',        desc:'Make scanned PDFs searchable and selectable.',          icon:'ocr',      cat:'AI',       color:'blue',    accept:'.pdf',       multi:false, engine:'client', batch:true, isNew:true },
@@ -796,9 +797,9 @@ function SignInGate({ tool, onSignIn, pending = 0 }) {
       <div className="w-14 h-14 mx-auto rounded-2xl flex items-center justify-center" style={{background:'rgba(37,99,235,0.1)',border:'1px solid rgba(37,99,235,0.3)'}}>
         <Ic n="lock" sz={24} cls="text-blue-400"/>
       </div>
-      <h2 className="text-lg font-bold" style={{color:'var(--text)'}}>{tr('gate.title2','Sign in to use this conversion')}</h2>
+      <h2 className="text-lg font-bold" style={{color:'var(--text)'}}>{tool.pro ? tr('gate.titlePro','Sign in to use this Pro tool') : tr('gate.title2','Sign in to use this conversion')}</h2>
       <p className="text-sm max-w-md mx-auto" style={{color:'var(--muted)'}}>
-        {tr('gate.sub2','This tool converts your file on our server, so it needs a free account. Free accounts get 1,000 credits a month. Every on-device tool stays free with no sign-in.')}
+        {tool.pro ? tr('gate.subPro','This tool still runs on your device and your files are never uploaded. It is a Pro tool, so it needs a free account and uses credits. Free accounts get 1,000 credits a month.') : tr('gate.sub2','This tool converts your file on our server, so it needs a free account. Free accounts get 1,000 credits a month. Every on-device tool stays free with no sign-in.')}
       </p>
       {pending > 0 && <p className="text-sm font-medium" style={{color:'var(--c-green)'}}>{pending === 1 ? 'Your file is ready.' : `Your ${pending} files are ready.`} It opens here as soon as you sign in. It stays on your device.</p>}
       <button onClick={onSignIn} className="px-6 py-3 rounded-xl font-bold text-white text-sm" style={{background:'#2563EB'}}>{tr('nav.signin2','Sign in')}</button>
@@ -1411,7 +1412,7 @@ function Workspace({ tool, onBack, preset }) {
         )}
 
         {/* Translate, review and extract: results shown in place */}
-        {state==='config' && ['translate','review','extract'].includes(tool.custom) && (
+        {state==='config' && ['translate','review','extract','crosscheck'].includes(tool.custom) && (
           <div className="space-y-4">
             <div className="flex items-center gap-3 card p-3">
               <Ic n="file" sz={16} cls="text-blue-400 shrink-0"/>
@@ -1425,6 +1426,7 @@ function Workspace({ tool, onBack, preset }) {
               const key = files.map(f=>f.name+f.size).join('|');
               if (tool.custom==='translate') return <TranslateWorkspace key={key} file={files[0]} initialTo={config.to} onQuota={onQuota} onError={onError}/>;
               if (tool.custom==='review') return <ReviewWorkspace key={key} file={files[0]} onQuota={onQuota} onError={onError}/>;
+              if (tool.custom==='crosscheck') return <CrossCheckWorkspace key={key} files={files} onQuota={onQuota} onError={onError}/>;
               return <ExtractWorkspace key={key} files={files} onQuota={onQuota} onError={onError}/>;
             })()}
           </div>
@@ -1580,7 +1582,7 @@ function ToolCard({ tool, onClick, strict }) {
         <p className="text-xs leading-snug line-clamp-1" style={{color:'var(--muted)'}}>{tool.desc}</p>
         <div className="mt-1.5">
           {tool.engine==='client'
-            ? <span title="Runs on your device. Never uploaded." className="inline-flex items-center gap-1 text-[11px] font-medium" style={{color:'var(--c-green)'}}><Ic n="lock" sz={11}/>{tr('engine.device','On device')}</span>
+            ? <span title="Runs on your device. Never uploaded." className="inline-flex items-center gap-1 text-[11px] font-medium" style={{color:'var(--c-green)'}}><Ic n="lock" sz={11}/>{tr('engine.device','On device')}{tool.pro ? <span style={{color:'var(--muted)'}}> · {tr('engine.pro','Pro, needs an account')}</span> : null}</span>
             : off
               ? <span className="inline-flex items-center gap-1 text-[11px] font-medium" style={{color:'var(--muted)'}}><Ic n="server" sz={11}/>{tr('strict.badge','Server · off in Strict Offline Mode')}</span>
               : <span title="Processed on our secure server." className="inline-flex items-center gap-1 text-[11px] font-medium" style={{color:'var(--muted)'}}><Ic n="server" sz={11}/>{tr('engine.server','Server')}</span>}

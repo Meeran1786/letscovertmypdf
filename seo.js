@@ -286,6 +286,19 @@ const PAGES = {
     ],
     local: true,
   },
+  'cross-check-documents': {
+    title: 'Cross-check Invoices, POs and Delivery Notes — Three-Way Match',
+    h1: 'Cross-check a PO, invoice and delivery note',
+    desc: 'Three-way match on your device: compare totals, tax, quantities and unit prices across purchase orders, invoices and delivery notes, and check each file\'s arithmetic.',
+    intro: 'Drop a purchase order, the supplier\'s invoice and the delivery note. The tool reads each one on your device, matches the line items, checks that quantities and prices agree and that every total adds up, then lists what matches and what does not, with links to the page. Download the findings as an Excel report for your approval file.',
+    steps: ['Sign in and choose two or more PDFs.', 'Review the mismatches and open the linked pages.', 'Download the Excel report.'],
+    faq: [
+      ['Are my documents uploaded?', 'No. Reading, matching and the report all happen in your browser. Your account is only used for credits.'],
+      ['Why does it need an account?', 'Cross-check is a Pro tool. It still runs on your device, but it uses credits, so it needs a free account.'],
+      ['What if a document is a scan?', 'Scans are read with on-device text recognition first. Check the page links, because recognition can misread numbers.'],
+    ],
+    local: true,
+  },
   'pdf-data-to-excel': {
     title: 'Invoices and Receipts to Excel Free — Private PDF Extraction',
     h1: 'Pull invoice and receipt data into Excel',

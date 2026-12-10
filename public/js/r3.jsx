@@ -351,7 +351,7 @@ function findFields(pagesLines) {
     fields[name] = { value: val, page: h.l.page };
     if (m.length > 2 && m[m.length - 2] && /Total|Tax|Subtotal/.test(name)) fields.Currency = fields.Currency || { value: m[m.length - 2].trim(), page: h.l.page };
   }
-  const first = lines.find(l => l.page === 1 && /\p{L}{2}/u.test(l.text) && !/^(tax\s+)?(invoice|receipt|bill|statement|quotation|quote)\b/i.test(l.text));
+  const first = lines.find(l => l.page === 1 && /\p{L}{2}/u.test(l.text) && !/^(tax\s+|commercial\s+|proforma\s+)?(invoice|receipt|bill|statement|quotation|quote|purchase order|delivery note|packing (?:slip|list)|credit note|goods received note)\b/i.test(l.text));
   if (first) fields.Vendor = { value: first.cells[0].str.trim().slice(0, 80), page: 1 };
   for (const l of lines) {
     for (const seg of l.cells.length > 1 ? l.cells.map(c => c.str) : [l.text]) {
@@ -480,6 +480,186 @@ function ExtractWorkspace({ files, onQuota, onError }) {
           {t.rows.length > 10 && <p className="text-xs mt-2" style={{color:'var(--muted)'}}>+ {t.rows.length - 10} more rows in the download</p>}
         </div>)))}
       {!tables && !shown.length && <div className="card p-4 text-sm" style={{color:'var(--muted)'}}>No tables or invoice fields found. {ai?.ok ? 'Try Improve with Smart AI.' : ''} The download still includes any "Label: value" pairs found.</div>}
+    </div>
+  );
+}
+
+/* ══════════════ Cross-check documents ══════════════
+   Three-way match for purchase orders, invoices and delivery notes: compares
+   reference numbers, totals, tax and every line item across the files, and
+   checks each file's own arithmetic. Everything runs on this device. */
+const KINDS = [['Purchase order', /purchase order/], ['Delivery note', /delivery note|goods received|\bgrn\b|packing (?:slip|list)|dispatch note/], ['Credit note', /credit note/], ['Invoice', /invoice/], ['Receipt', /receipt/], ['Quotation', /quotation|\bquote\b/]];
+const docKind = d => {
+  // The title near the top wins ("Tax Invoice" that quotes a PO number is an invoice).
+  const top = d.text.replace(/\[p\. \d+\]/g, '').trim().split('\n').slice(0, 4).join(' ').toLowerCase();
+  for (const [k, re] of KINDS) if (re.test(top)) return k;
+  const t = (d.name + ' ' + d.text.slice(0, 600)).toLowerCase();
+  if (/purchase order|\bp\.?o\.?\b|\bpo[-\s#]?\d/.test(t)) return 'Purchase order';
+  if (/delivery note|goods received|grn|packing (?:slip|list)|dispatch note/.test(t)) return 'Delivery note';
+  if (/credit note/.test(t)) return 'Credit note';
+  if (/receipt/.test(t) && !/invoice/.test(t)) return 'Receipt';
+  if (/invoice|bill\b/.test(t)) return 'Invoice';
+  if (/quotation|\bquote\b/.test(t)) return 'Quotation';
+  return 'Document';
+};
+const REF_RE = /\b(?:p\.?o\.?|purchase order|order|invoice|inv|delivery note|dn|grn|ref(?:erence)?)\s*(?:no\.?|number|#|id)?\s*[:#.]?\s*([A-Z]{0,4}[-\/]?\d[A-Z0-9\-\/]{2,20})/gi;
+function refsIn(d) {
+  const out = new Map();
+  for (const [, v] of d.text.matchAll(REF_RE)) { const k = v.toUpperCase().replace(/[^A-Z0-9]/g, ''); if (k.length >= 3 && !out.has(k)) out.set(k, v); }
+  return out;
+}
+const HEAD = {
+  desc: /^(?:description|item|items|product|particulars|details|goods|service|article|item description)$/i,
+  qty: /^(?:qty|quantity|units?|qty\.?\s*(?:ordered|delivered|shipped|received)?|no\.? of units)$/i,
+  unit: /^(?:unit\s*price|price|rate|unit\s*cost|cost|unit\s*rate|price\s*each)$/i,
+  amount: /^(?:amount|total|line\s*total|net\s*amount|value|ext(?:ended)?\.?\s*price|net)$/i,
+  code: /^(?:sku|code|item\s*(?:no\.?|code|#)|part\s*(?:no\.?|number)|product\s*code|ref)$/i,
+};
+function lineItems(d) {
+  const items = [];
+  for (const t of d.tables) {
+    const hi = t.rows.findIndex(r => r.some(c => HEAD.desc.test(c.trim())) && r.some(c => HEAD.qty.test(c.trim()) || HEAD.amount.test(c.trim())));
+    if (hi < 0) continue;
+    const h = t.rows[hi].map(c => c.trim()); const col = k => h.findIndex(c => HEAD[k].test(c));
+    const ci = { desc: col('desc'), qty: col('qty'), unit: col('unit'), amount: col('amount'), code: col('code') };
+    for (const r of t.rows.slice(hi + 1)) {
+      const desc = (r[ci.desc] || '').trim();
+      if (!desc || /^(sub-?\s?total|total|tax|vat|gst|grand total|amount due|balance)/i.test(desc)) continue;
+      const num = k => ci[k] >= 0 ? toNumber(r[ci[k]] || '') : null;
+      const it = { desc, code: ci.code >= 0 ? (r[ci.code] || '').trim() : '', qty: num('qty'), unit: num('unit'), amount: num('amount'), page: t.page };
+      if (it.qty == null && it.unit == null && it.amount == null) continue;
+      items.push(it);
+    }
+  }
+  return items;
+}
+const tokens = s => new Set(String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').split(' ').filter(w => w.length > 1));
+const similar = (a, b) => { if (a.code && b.code && a.code.toUpperCase() === b.code.toUpperCase()) return 1; const x = tokens(a.desc), y = tokens(b.desc); const i = [...x].filter(w => y.has(w)).length; return i / Math.max(1, Math.min(x.size, y.size)); };
+const near = (a, b, tol = 0.01) => a != null && b != null && Math.abs(a - b) <= Math.max(tol, Math.abs(a) * 0.0005);
+const money = n => n == null ? '—' : n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fnum = (d, k) => d.fields[k] ? toNumber(String(d.fields[k].value).replace(/^[A-Z]{3}\s?/, '')) : null;
+
+function crossCheck(docs) {
+  const info = docs.map(d => ({ d, kind: docKind(d), refs: refsIn(d), items: lineItems(d), total: fnum(d, 'Total'), subtotal: fnum(d, 'Subtotal'), tax: fnum(d, 'Tax') }));
+  const findings = []; const add = (level, area, text, where = []) => findings.push({ level, area, text, where });
+  // 1. Each file's own arithmetic.
+  for (const x of info) {
+    const n = x.d.name;
+    x.items.forEach(it => { if (it.qty != null && it.unit != null && it.amount != null && !near(it.qty * it.unit, it.amount, 0.02)) add('error', 'Arithmetic', `${n}: “${it.desc}” is ${it.qty} × ${money(it.unit)} = ${money(it.qty * it.unit)}, but the line says ${money(it.amount)}.`, [[n, it.page]]); });
+    const lines = x.items.filter(it => it.amount != null);
+    if (lines.length >= 2 && x.subtotal != null) { const sum = lines.reduce((s, it) => s + it.amount, 0); if (!near(sum, x.subtotal, 0.05)) add('error', 'Arithmetic', `${n}: line items add up to ${money(sum)}, but the subtotal says ${money(x.subtotal)}.`, [[n, x.d.fields.Subtotal.page]]); else add('ok', 'Arithmetic', `${n}: line items add up to the subtotal (${money(sum)}).`); }
+    if (x.subtotal != null && x.tax != null && x.total != null) { if (!near(x.subtotal + x.tax, x.total, 0.05)) add('error', 'Arithmetic', `${n}: subtotal ${money(x.subtotal)} + tax ${money(x.tax)} = ${money(x.subtotal + x.tax)}, but the total says ${money(x.total)}.`, [[n, x.d.fields.Total.page]]); else add('ok', 'Arithmetic', `${n}: subtotal + tax = total (${money(x.total)}).`); }
+  }
+  if (info.length < 2) return { info, findings, matrix: [] };
+  // 2. Shared reference numbers (e.g. the PO number quoted on the invoice).
+  const allRefs = new Map();
+  info.forEach(x => x.refs.forEach((v, k) => { const e = allRefs.get(k) || { v, files: [] }; e.files.push(x.d.name); allRefs.set(k, e); }));
+  const shared = [...allRefs.values()].filter(e => e.files.length > 1);
+  if (shared.length) shared.slice(0, 5).forEach(e => add('ok', 'References', `${e.v} appears in ${e.files.join(', ')}.`));
+  else add('warn', 'References', 'No order or invoice number appears in more than one file. Check that these documents belong together.');
+  // 3. Header fields.
+  const cmp = (label, key, isNum) => {
+    const vals = info.filter(x => x.d.fields[key]).map(x => ({ n: x.d.name, v: isNum ? fnum(x.d, key) : String(x.d.fields[key].value).trim(), p: x.d.fields[key].page }));
+    if (vals.length < 2) return;
+    const same = isNum ? vals.every(a => near(a.v, vals[0].v)) : vals.every(a => a.v.toLowerCase() === vals[0].v.toLowerCase());
+    if (same) add('ok', label, `${label} matches in ${vals.length} files: ${isNum ? money(vals[0].v) : vals[0].v}.`);
+    else add(key === 'Vendor' ? 'warn' : 'error', label, `${label} differs: ${vals.map(a => `${a.n} says ${isNum ? money(a.v) : a.v}`).join('; ')}.`, vals.map(a => [a.n, a.p]));
+  };
+  cmp('Currency', 'Currency'); cmp('Subtotal', 'Subtotal', true); cmp('Tax', 'Tax', true); cmp('Total', 'Total', true); cmp('Supplier', 'Vendor');
+  // 4. Line items: match every line of the first file that has lines to the others.
+  const withItems = info.filter(x => x.items.length);
+  const base = withItems.find(x => x.kind === 'Purchase order') || withItems[0];
+  const matrix = [];
+  if (base) {
+    const others = withItems.filter(x => x !== base);
+    const used = new Map(others.map(o => [o, new Set()]));
+    for (const it of base.items) {
+      const row = { desc: it.desc, cells: [{ n: base.d.name, it }] };
+      for (const o of others) {
+        let best = -1, bs = 0; o.items.forEach((c, k) => { if (used.get(o).has(k)) return; const sc = similar(it, c); if (sc > bs) { bs = sc; best = k; } });
+        if (best >= 0 && bs >= 0.5) {
+          used.get(o).add(best); const c = o.items[best]; row.cells.push({ n: o.d.name, it: c });
+          if (it.qty != null && c.qty != null && !near(it.qty, c.qty)) add('error', 'Line items', `“${it.desc}”: quantity ${it.qty} on ${base.d.name} but ${c.qty} on ${o.d.name}.`, [[base.d.name, it.page], [o.d.name, c.page]]);
+          if (it.unit != null && c.unit != null && !near(it.unit, c.unit)) add('error', 'Line items', `“${it.desc}”: unit price ${money(it.unit)} on ${base.d.name} but ${money(c.unit)} on ${o.d.name}.`, [[base.d.name, it.page], [o.d.name, c.page]]);
+        } else { row.cells.push({ n: o.d.name, it: null }); add('warn', 'Line items', `“${it.desc}” is on ${base.d.name} but not on ${o.d.name}.`, [[base.d.name, it.page]]); }
+      }
+      matrix.push(row);
+    }
+    for (const o of others) o.items.forEach((c, k) => { if (!used.get(o).has(k)) { add('warn', 'Line items', `“${c.desc}” is on ${o.d.name} but not on ${base.d.name}.`, [[o.d.name, c.page]]); matrix.push({ desc: c.desc, cells: [{ n: base.d.name, it: null }, ...others.map(x => ({ n: x.d.name, it: x === o ? c : null }))] }); } });
+    if (matrix.length && !findings.some(f => f.area === 'Line items')) add('ok', 'Line items', `All ${matrix.length} line items match on quantity and unit price.`);
+  } else add('warn', 'Line items', 'No line-item tables were found. Try Improve with Smart AI, or check the totals above.');
+  const order = { error: 0, warn: 1, ok: 2 };
+  findings.sort((a, b) => order[a.level] - order[b.level]);
+  return { info, findings, matrix, base: base && base.d.name };
+}
+
+function crossCheckSheets(r) {
+  const files = r.info.map(x => x.d.name);
+  const sheets = [{ name: 'Findings', rows: [['Result', 'Area', 'Finding', 'Where'], ...r.findings.map(f => [f.level === 'ok' ? 'Match' : f.level === 'warn' ? 'Check' : 'Mismatch', f.area, f.text, f.where.map(([n, p]) => p ? `${n} p.${p}` : n).join('; ')])] }];
+  sheets.push({ name: 'Documents', rows: [['File', 'Type', 'Supplier', 'Reference', 'Currency', 'Subtotal', 'Tax', 'Total'], ...r.info.map(x => [x.d.name, x.kind, x.d.fields.Vendor?.value || '', x.d.fields['Invoice no.']?.value || [...x.refs.values()][0] || '', x.d.fields.Currency?.value || '', x.subtotal ?? '', x.tax ?? '', x.total ?? ''])] });
+  if (r.matrix.length) sheets.push({ name: 'Line items', rows: [['Item', ...files.flatMap(f => [`${f} qty`, `${f} unit price`, `${f} amount`])], ...r.matrix.map(row => [row.desc, ...files.flatMap(f => { const c = row.cells.find(c => c.n === f); const it = c && c.it; return it ? [it.qty ?? '', it.unit ?? '', it.amount ?? ''] : ['', '', '']; })])] });
+  return sheets;
+}
+
+function CrossCheckWorkspace({ files, onQuota, onError }) {
+  const [state, setState] = useState('working');
+  const [status, setStatus] = useState('Reading your files on this device…');
+  const [docs, setDocs] = useState([]);
+  const [ai, setAi] = useState(null); const [aiBusy, setAiBusy] = useState(false);
+  const [preview, setPreview] = useState(null);
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        await onQuota();
+        const out = [];
+        for (let i = 0; i < files.length; i++) { if (!live) return; setStatus(`Reading ${files[i].name} (${i + 1} of ${files.length})…`); out.push({ ...(await extractFromPdf(files[i], s => live && setStatus(s))), file: files[i] }); }
+        if (live) { setDocs(out); setState('done'); }
+      } catch (e) { if (live) { setState('done'); onError(e); } }
+    })();
+    LCP.aiSupport().then(s => live && setAi(s));
+    return () => { live = false; };
+  }, [files]);
+  const r = useMemo(() => docs.length ? crossCheck(docs) : null, [docs]);
+  const improve = async () => {
+    setAiBusy(true);
+    try { await LCP.loadModel(p => setStatus(`Loading on-device AI… ${Math.round(p * 100)}%`)); const next = []; for (const d of docs) { setStatus(`Reading ${d.name} with AI…`); next.push(await aiFields({ ...d, fields: { ...d.fields }, tables: [...d.tables] }).catch(() => d)); } setDocs(next); }
+    catch (e) { onError(new Error(`The on-device AI could not start: ${e.message}`)); }
+    setAiBusy(false); setStatus('');
+  };
+  const download = async () => {
+    const bytes = await buildXlsx(crossCheckSheets(r));
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); a.download = 'cross-check.xlsx'; a.click();
+  };
+  const openPage = async (name, page) => { const d = docs.find(x => x.name === name); if (d && page) setPreview({ bytes: new Uint8Array(await readFileAsArrayBuffer(d.file)), page, name }); };
+  if (state === 'working') return <div className="card p-10 text-center"><div className="w-8 h-8 mx-auto border-2 border-blue-500 border-t-transparent rounded-full animate-spin mb-3"/><p style={{color:'var(--text)'}}>{status}</p></div>;
+  if (!r) return null;
+  const count = l => r.findings.filter(f => f.level === l).length;
+  const LV = { error: ['Mismatch', 'var(--c-red)', 'rgba(239,68,68,0.12)'], warn: ['Check', 'var(--c-amber)', 'rgba(245,158,11,0.12)'], ok: ['Match', 'var(--c-green)', 'rgba(16,185,129,0.12)'] };
+  return (
+    <div className="space-y-4 anim-up" data-testid="crosscheck">
+      <div className="card p-4 flex flex-wrap items-center gap-3">
+        <p className="text-sm flex-1" style={{color:'var(--text)'}}>
+          {docs.length < 2 ? 'Add at least two files (for example a purchase order and an invoice) to compare them. Showing this file\'s own checks.' :
+            <><strong style={{color:'var(--c-red)'}}>{count('error')} mismatch{count('error') === 1 ? '' : 'es'}</strong>, <strong style={{color:'var(--c-amber)'}}>{count('warn')} to check</strong> and <strong style={{color:'var(--c-green)'}}>{count('ok')} matching</strong> across {docs.length} files.</>}
+        </p>
+        {ai?.ok && <button onClick={improve} disabled={aiBusy} className="px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 disabled:opacity-60" style={{background:'var(--bg-input)',border:'1px solid var(--border-s)',color:'var(--text)'}}><Ic n="sparkle" sz={13}/>{aiBusy ? status || 'Working…' : 'Improve with Smart AI'}</button>}
+        <button onClick={download} className="px-4 py-2 rounded-xl text-xs font-bold text-white" style={{background:'#2563EB'}}>Download Excel report</button>
+      </div>
+      <div className="card p-4 overflow-x-auto">
+        <table className="text-xs w-full"><thead><tr>{['File', 'Looks like', 'Total'].map(h => <th key={h} className="text-left p-1.5 font-semibold" style={{color:'var(--muted)'}}>{h}</th>)}</tr></thead>
+          <tbody>{r.info.map(x => <tr key={x.d.name}><td className="p-1.5" style={{color:'var(--text)'}}>{x.d.name}{x.d.name === r.base && r.info.length > 1 ? <span className="ml-1 text-[10px]" style={{color:'var(--muted)'}}>(compared against)</span> : null}</td><td className="p-1.5" style={{color:'var(--text)'}}>{x.kind}</td><td className="p-1.5 tabular-nums" style={{color:'var(--text)'}}>{x.d.fields.Currency?.value ? x.d.fields.Currency.value + ' ' : ''}{money(x.total)}</td></tr>)}</tbody></table>
+      </div>
+      <div className="card p-4 space-y-2">
+        <h3 className="text-sm font-semibold" style={{color:'var(--text)'}}>Findings</h3>
+        <ul className="space-y-1.5">{r.findings.map((f, i) => (
+          <li key={i} className="flex items-start gap-2 text-sm" style={{color:'var(--text)'}}>
+            <span className="shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded mt-0.5" style={{color:LV[f.level][1], background:LV[f.level][2]}}>{LV[f.level][0]}</span>
+            <span className="flex-1">{f.text} {f.where.filter(([, p]) => p).map(([n, p], k) => <button key={k} onClick={() => openPage(n, p)} className="ml-1 text-[11px] px-1.5 rounded" style={{background:'rgba(37,99,235,0.15)', color:'var(--c-blue)'}} aria-label={`Open ${n} page ${p}`}>{r.info.length > 1 ? `${n.replace(/\.pdf$/i, '').slice(0, 14)} ` : ''}p.{p}</button>)}</span>
+          </li>))}</ul>
+        <p className="text-[11px] pt-1" style={{color:'var(--subtle)'}}>Automatic checks can miss things or misread a table. Open the page links to confirm before you approve a payment.</p>
+      </div>
+      {preview && <PreviewModal pdfBytes={preview.bytes} initialPage={preview.page} onClose={() => setPreview(null)} downloadName={`${preview.name} · page ${preview.page}`}/>}
     </div>
   );
 }
