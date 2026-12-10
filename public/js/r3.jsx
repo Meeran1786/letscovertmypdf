@@ -664,6 +664,172 @@ function CrossCheckWorkspace({ files, onQuota, onError }) {
   );
 }
 
+/* ══════════════ Bank statement to Excel ══════════════
+   Reads the transaction table on every page (headers usually appear once),
+   rebuilds Date / Description / Debit / Credit / Balance rows, then reconciles:
+   opening + credits − debits must equal closing, and every row's running
+   balance must follow from the row before. Rows that don't add up are flagged. */
+const BANK_DATE = /^(\d{1,2}[\/.\-]\d{1,2}(?:[\/.\-]\d{2,4})?|\d{4}-\d{2}-\d{2}|\d{1,2}[\s\-](?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\s\-,]*(?:\d{2,4})?)\b/i;
+const BANK_HEAD = {
+  date: /^(?:(?:txn|tran(?:saction)?|posting|value|booking)\.?\s*)?date$/i,
+  desc: /^(?:description|details|particulars|narration|narrative|transaction(?:\s+details)?|remarks|memo|reference|payee)$/i,
+  debit: /^(?:debit|debits|withdrawal|withdrawals|paid out|money out|dr\.?|debit amount|withdrawal amt\.?|payments?)$/i,
+  credit: /^(?:credit|credits|deposit|deposits|paid in|money in|cr\.?|credit amount|deposit amt\.?|receipts?)$/i,
+  amount: /^(?:amount|transaction amount|amt\.?)$/i,
+  balance: /^(?:balance|running balance|closing balance|bal\.?|balance \(.*\))$/i,
+};
+const bankNum = s => { const t = String(s).trim().replace(/\s?(cr|dr)\.?$/i, ''); return toNumber(t) ?? toNumber(t.replace(/^[A-Z]{3}\s?/, '')); };
+const signFromSuffix = s => /\bdr\.?$/i.test(String(s).trim()) ? -1 : 1;
+
+async function parseStatement(file, onStatus) {
+  let bytes = new Uint8Array(await readFileAsArrayBuffer(file));
+  let pdf = await openPdfDoc(bytes);
+  const readAll = async () => { const out = []; for (let p = 1; p <= pdf.numPages; p++) out.push((await pageLines(pdf, p)).lines.map(l => ({ ...l, page: p }))); return out.flat(); };
+  let lines = await readAll();
+  if (lines.length < 5) { onStatus && onStatus('Recognising text in the scan…'); const r = await LCP.ocrPdf(bytes, null, onStatus); bytes = r.bytes; pdf = await openPdfDoc(bytes); lines = await readAll(); }
+  // Columns from the first header line; reused on later pages.
+  let cols = null;
+  const headerOf = l => {
+    const roles = l.cells.map(c => { const t = c.str.trim(); return Object.keys(BANK_HEAD).find(k => BANK_HEAD[k].test(t)) || null; });
+    const have = new Set(roles.filter(Boolean));
+    if (!have.has('date') || !(have.has('balance') || have.has('debit') || have.has('credit') || have.has('amount'))) return null;
+    return l.cells.map((c, i) => ({ role: roles[i], left: c.x, right: c.x + c.w, mid: c.x + c.w / 2 })).filter(c => c.role);
+  };
+  const find = (re) => { for (const l of lines) { const m = l.text.match(re); if (m) { const n = bankNum(m[m.length - 1]); if (n != null) return { value: n * signFromSuffix(m[m.length - 1]), page: l.page }; } } return null; };
+  const AMT = String.raw`([A-Z]{3}\s?)?(-?[\d,]+\.\d{2}(?:\s?(?:CR|DR))?)`;
+  const opening = find(new RegExp(String.raw`(?:(?:opening|previous|starting|beginning)\s+balance|balance\s+(?:brought\s+forward|b\/f|forward))[^\d-]*` + AMT, 'i'));
+  const closing = find(new RegExp(String.raw`(?:(?:closing|ending|new|final)\s+balance|balance\s+(?:carried\s+forward|c\/f))[^\d-]*` + AMT, 'i'));
+  const currency = (lines.map(l => l.text.match(/\b(USD|EUR|GBP|PKR|INR|AED|SAR|CAD|AUD|SGD|MYR|ZAR|NGN|KES|BDT|LKR|QAR|KWD|OMR|BHD)\b/)).find(Boolean) || [])[1] || '';
+  const txs = [];
+  for (const l of lines) {
+    const h = headerOf(l); if (h) { cols = h; continue; }
+    if (!cols) continue;
+    const first = l.cells[0]; const isTx = first && BANK_DATE.test(first.str.trim()) && Math.abs(first.x - cols.find(c => c.role === 'date').left) < 40;
+    if (!isTx) {
+      // Wrapped description: no date and no amounts, sitting under the description column.
+      const prev = txs[txs.length - 1]; const dcol = cols.find(c => c.role === 'desc');
+      if (prev && prev.page === l.page && dcol && l.cells.every(c => bankNum(c.str) == null) && Math.abs(l.x - dcol.left) < 30 && prev.y - l.y < l.size * 2.6 && !/balance|total|page \d/i.test(l.text)) { prev.desc += ' ' + l.text; prev.y = l.y; }
+      continue;
+    }
+    const row = { date: first.str.trim().match(BANK_DATE)[1], desc: '', debit: null, credit: null, amount: null, balance: null, page: l.page, y: l.y, raw: l.text };
+    const rest = first.str.trim().slice(row.date.length).trim();
+    if (rest) row.desc = rest;
+    for (const c of l.cells.slice(1)) {
+      const n = bankNum(c.str);
+      if (n == null) { row.desc = (row.desc + ' ' + c.str.trim()).trim(); continue; }
+      // Numbers are right-aligned: match on the right edge.
+      const numCols = cols.filter(k => ['debit', 'credit', 'amount', 'balance'].includes(k.role));
+      const best = numCols.reduce((a, k) => Math.abs(k.right - (c.x + c.w)) < Math.abs(a.right - (c.x + c.w)) ? k : a, numCols[0]);
+      if (!best) continue;
+      const v = Math.abs(n) * (n < 0 || signFromSuffix(c.str) < 0 ? -1 : 1);
+      if (best.role === 'balance') row.balance = v;
+      else if (best.role === 'amount') { row.amount = v; }
+      else row[best.role] = Math.abs(v);
+    }
+    if (row.amount != null && row.debit == null && row.credit == null) { if (row.amount < 0) row.debit = -row.amount; else row.credit = row.amount; }
+    if (/^(opening|previous|balance b\/?f|balance brought forward)/i.test(row.desc) && row.debit == null && row.credit == null) { if (!opening && row.balance != null) txs.openingRow = row.balance; continue; }
+    if (/^(closing|balance c\/?f|balance carried forward)/i.test(row.desc) && row.debit == null && row.credit == null) continue;
+    if (row.debit == null && row.credit == null && row.balance == null) continue;
+    txs.push(row);
+  }
+  return { name: file.name, txs, opening: opening ? opening.value : (txs.openingRow ?? null), closing: closing ? closing.value : null, currency, headerFound: !!cols };
+}
+
+function reconcile(st) {
+  const r2 = n => Math.round(n * 100) / 100;
+  const debits = r2(st.txs.reduce((s, t) => s + (t.debit || 0), 0));
+  const credits = r2(st.txs.reduce((s, t) => s + (t.credit || 0), 0));
+  // Some statements list newest first: detect from running balances.
+  let order = st.txs;
+  const fits = list => { let ok = 0, n = 0; for (let i = 1; i < list.length; i++) { const a = list[i - 1], b = list[i]; if (a.balance == null || b.balance == null) continue; n++; if (Math.abs(r2(a.balance + (b.credit || 0) - (b.debit || 0)) - b.balance) < 0.011) ok++; } return n ? ok / n : 0; };
+  const reversed = fits([...st.txs].reverse()) > fits(st.txs) + 0.2;
+  if (reversed) order = [...st.txs].reverse();
+  let prev = st.opening;
+  const rows = order.map(t => {
+    let check = '';
+    if (t.balance != null && prev != null) { const exp = r2(prev + (t.credit || 0) - (t.debit || 0)); check = Math.abs(exp - t.balance) < 0.011 ? 'ok' : `expected ${money(exp)}`; }
+    if (t.balance != null) prev = t.balance; else if (prev != null) prev = r2(prev + (t.credit || 0) - (t.debit || 0));
+    return { ...t, check };
+  });
+  const firstBal = rows.find(t => t.balance != null);
+  const opening = st.opening ?? (firstBal ? r2(firstBal.balance - (firstBal.credit || 0) + (firstBal.debit || 0)) : null);
+  const lastBal = [...rows].reverse().find(t => t.balance != null);
+  const closing = st.closing ?? (lastBal ? lastBal.balance : null);
+  const expected = opening != null ? r2(opening + credits - debits) : null;
+  const diff = expected != null && closing != null ? r2(closing - expected) : null;
+  const breaks = rows.filter(t => t.check && t.check !== 'ok');
+  return { rows, debits, credits, opening, closing, expected, diff, breaks, reversed, openingFromStatement: st.opening != null, closingFromStatement: st.closing != null };
+}
+
+function bankSheets(list) {
+  const sheets = [];
+  const summary = [['File', 'Currency', 'Opening balance', 'Total credits', 'Total debits', 'Expected closing', 'Closing balance', 'Difference', 'Rows', 'Rows that do not add up', 'Result']];
+  for (const { st, rec } of list) {
+    summary.push([st.name, st.currency, rec.opening ?? '', rec.credits, rec.debits, rec.expected ?? '', rec.closing ?? '', rec.diff ?? '', rec.rows.length, rec.breaks.length, rec.diff === 0 && !rec.breaks.length ? 'Reconciled' : rec.diff == null ? 'Could not check' : 'Does not reconcile']);
+    sheets.push({ name: `${list.length > 1 ? st.name.replace(/\.pdf$/i, '').slice(0, 16) + ' ' : ''}Transactions`, rows: [['Date', 'Description', 'Debit', 'Credit', 'Balance', 'Check', 'Page'], ...rec.rows.map(t => [t.date, t.desc, t.debit ?? '', t.credit ?? '', t.balance ?? '', t.check === 'ok' ? '' : t.check, t.page])] });
+  }
+  return [{ name: 'Reconciliation', rows: summary }, ...sheets];
+}
+
+function BankWorkspace({ files, onQuota, onError }) {
+  const [state, setState] = useState('working');
+  const [status, setStatus] = useState('Reading your statements on this device…');
+  const [list, setList] = useState([]);
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        await onQuota();
+        const out = [];
+        for (let i = 0; i < files.length; i++) { if (!live) return; setStatus(`Reading ${files[i].name} (${i + 1} of ${files.length})…`); const st = await parseStatement(files[i], s => live && setStatus(`${files[i].name}: ${s}`)); out.push({ st, rec: reconcile(st) }); }
+        if (live) { setList(out); setState('done'); }
+      } catch (e) { if (live) { setState('done'); onError(e); } }
+    })();
+    return () => { live = false; };
+  }, [files]);
+  const download = async () => {
+    const bytes = await buildXlsx(bankSheets(list));
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    a.download = files.length === 1 ? files[0].name.replace(/\.pdf$/i, '') + '.xlsx' : 'statements.xlsx'; a.click();
+  };
+  if (state === 'working') return <div className="card p-10 text-center"><div className="w-8 h-8 mx-auto border-2 border-blue-500 border-t-transparent rounded-full animate-spin mb-3"/><p style={{color:'var(--text)'}}>{status}</p></div>;
+  return (
+    <div className="space-y-4 anim-up" data-testid="bank">
+      <div className="card p-4 flex flex-wrap items-center gap-3">
+        <p className="text-sm flex-1" style={{color:'var(--text)'}}>Read <strong>{list.reduce((s, x) => s + x.rec.rows.length, 0)} transactions</strong> from {list.length} statement{list.length === 1 ? '' : 's'}.</p>
+        <button onClick={download} disabled={!list.some(x => x.rec.rows.length)} className="px-4 py-2 rounded-xl text-xs font-bold text-white disabled:opacity-50" style={{background:'#2563EB'}}>Download Excel</button>
+      </div>
+      {list.map(({ st, rec }) => {
+        const good = rec.diff === 0 && !rec.breaks.length; const unknown = rec.diff == null;
+        const col = good ? 'var(--c-green)' : unknown ? 'var(--c-amber)' : 'var(--c-red)';
+        return (
+          <div key={st.name} className="card p-4 space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-semibold flex-1" style={{color:'var(--text)'}}>{st.name}</h3>
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded" style={{color:col, background:'var(--bg-input)'}}>{good ? 'Reconciled' : unknown ? 'Could not check the balance' : 'Does not reconcile'}</span>
+            </div>
+            {!st.headerFound ? <p className="text-sm" style={{color:'var(--muted)'}}>No transaction table was found. The statement needs column headings such as Date, Description, Debit, Credit and Balance. If this is a scan, run OCR PDF first.</p> : <>
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+              {[['Opening', rec.opening, rec.openingFromStatement ? 'from statement' : 'worked out'], ['Credits', rec.credits], ['Debits', rec.debits], ['Expected closing', rec.expected], ['Closing', rec.closing, rec.closingFromStatement ? 'from statement' : 'last balance']].map(([k, v, note]) => (
+                <div key={k} className="rounded-lg p-2" style={{background:'var(--bg-input)'}}><p style={{color:'var(--muted)'}}>{k}{note ? <span className="opacity-70"> · {note}</span> : null}</p><p className="font-semibold tabular-nums" style={{color:'var(--text)'}}>{st.currency ? st.currency + ' ' : ''}{money(v)}</p></div>))}
+            </div>
+            {!good && !unknown && <p className="text-sm" style={{color:'var(--c-red)'}}>{rec.diff ? `Closing balance is off by ${money(rec.diff)}. ` : ''}{rec.breaks.length ? `${rec.breaks.length} row${rec.breaks.length === 1 ? '' : 's'} where the running balance doesn't follow from the row before (highlighted below). A row may be missing or misread.` : ''}</p>}
+            {rec.reversed && <p className="text-[11px]" style={{color:'var(--muted)'}}>This statement lists the newest transactions first. They are in date order in the download.</p>}
+            <div className="overflow-x-auto max-h-80 overflow-y-auto">
+              <table className="text-xs w-full"><thead className="sticky top-0" style={{background:'var(--bg-card, var(--bg))'}}><tr>{['Date', 'Description', 'Debit', 'Credit', 'Balance', ''].map(h => <th key={h} className="text-left p-1.5 font-semibold" style={{color:'var(--muted)'}}>{h}</th>)}</tr></thead>
+                <tbody>{rec.rows.slice(0, 200).map((t, i) => <tr key={i} style={{background: t.check && t.check !== 'ok' ? 'rgba(239,68,68,0.12)' : 'transparent'}}>
+                  <td className="p-1.5 whitespace-nowrap" style={{color:'var(--text)'}}>{t.date}</td><td className="p-1.5" style={{color:'var(--text)'}}>{t.desc}</td>
+                  {[t.debit, t.credit, t.balance].map((v, k) => <td key={k} className="p-1.5 text-right tabular-nums" style={{color:'var(--text)'}}>{v == null ? '' : money(v)}</td>)}
+                  <td className="p-1.5 text-[11px]" style={{color: t.check === 'ok' ? 'var(--c-green)' : 'var(--c-red)'}}>{t.check === 'ok' ? '✓' : t.check}</td></tr>)}</tbody></table>
+              {rec.rows.length > 200 && <p className="text-xs mt-2" style={{color:'var(--muted)'}}>+ {rec.rows.length - 200} more rows in the download</p>}
+            </div></>}
+          </div>);
+      })}
+      <p className="text-[11px]" style={{color:'var(--subtle)'}}>Your statements are read on this device and never uploaded. Always compare totals with the bank's own figures before relying on them.</p>
+    </div>
+  );
+}
+
 /* ══════════════ Contract / document review ══════════════ */
 const KEY_TERMS = [
   ['parties', 'Parties', /\b(?:between|by and between)\b.{3,160}?\band\b/i],

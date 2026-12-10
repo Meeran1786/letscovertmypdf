@@ -166,7 +166,7 @@ const DEFAULT_SETTINGS = {
   version: 2,
   costPerUse: 10,  // basic tools
   heavyCost: 25,   // tools listed in heavyTools
-  heavyTools: ['chat', 'translate', 'review', 'extract', 'summarize', 'ocr', 'redact', 'compare', 'crosscheck'],
+  heavyTools: ['chat', 'translate', 'review', 'extract', 'summarize', 'ocr', 'redact', 'compare', 'crosscheck', 'bank'],
   toolCosts: {},   // { toolId: credits } overrides both of the above for that tool
   warnAtPercent: 80, // show the upgrade prompt once this much of the month's credits is used
   plans: {

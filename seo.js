@@ -286,6 +286,19 @@ const PAGES = {
     ],
     local: true,
   },
+  'bank-statement-to-excel': {
+    title: 'Bank Statement to Excel with Reconciliation — On Your Device',
+    h1: 'Convert bank statements to Excel and check the balances',
+    desc: 'Turn PDF bank statements into Excel rows (date, description, debit, credit, balance) and check that opening plus credits minus debits equals the closing balance. Runs on your device.',
+    intro: 'Bank statements are some of the most sensitive files you have. This tool reads them in your browser, rebuilds the transaction table across every page, and reconciles it: each row\'s running balance must follow from the row before, and the totals must reach the closing balance. Rows that do not add up are highlighted so you can check them before the data goes into your books.',
+    steps: ['Sign in and choose one or more statement PDFs.', 'Check the reconciliation result and any highlighted rows.', 'Download the Excel file.'],
+    faq: [
+      ['Is my bank statement uploaded?', 'No. It is read and reconciled in your browser. Your account is only used for credits.'],
+      ['Which banks does it support?', 'Any statement with a table that has a date column and debit, credit, amount or balance columns. Scanned statements are read with on-device text recognition first.'],
+      ['What does reconciled mean here?', 'Opening balance plus credits minus debits equals the closing balance, and every running balance follows from the row before.'],
+    ],
+    local: true,
+  },
   'cross-check-documents': {
     title: 'Cross-check Invoices, POs and Delivery Notes — Three-Way Match',
     h1: 'Cross-check a PO, invoice and delivery note',
