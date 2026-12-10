@@ -22,7 +22,8 @@ function HowItWorks({ tool }) {
   const entry = data && data[tool.slug];
   if (!entry || !entry.steps || !entry.steps.filter(Boolean).length) return null;
   const local = tool.engine === 'client';
-  const steps = [tr('how.signin', 'Sign in with Google. It takes one tap.'), ...entry.steps.filter(Boolean)];
+  // Only server tools need an account; on-device tools start straight away.
+  const steps = [...(local ? [] : [tr('how.signin2', 'Sign in with Google, Microsoft or your work email.')]), ...entry.steps.filter(Boolean)];
   return (
     <section aria-labelledby="how-title" className="max-w-3xl mx-auto px-4 sm:px-6 pb-10">
       <h2 id="how-title" className="text-xl font-bold mb-4" style={{color:'var(--text)'}}>{tr('how.title', 'How it works')}</h2>
@@ -234,7 +235,7 @@ function PricingPage({ onTrust }) {
   const current = user ? (user.plan || 'free') : null;
   const ask = plan => {
     setSent(''); setError('');
-    if (!isAuthenticated) return openAuth('login', 'Sign in with Google first, so we know which account to upgrade.');
+    if (!isAuthenticated) return openAuth('login', 'Sign in first, so we know which account to upgrade.');
     setAsking(plan);
   };
   const submit = async e => {
@@ -274,7 +275,7 @@ function PricingPage({ onTrust }) {
                 {p.id === 'free'
                   ? (isAuthenticated
                       ? <a href={`${LP}/#tools`} className="text-center py-2.5 rounded-xl text-sm font-semibold" style={{background:'var(--bg-input)',border:'1px solid var(--border-s)',color:'var(--text)'}}>{mine ? 'Use the tools' : 'Included'}</a>
-                      : <button onClick={() => openAuth('login')} className="py-2.5 rounded-xl text-sm font-semibold text-white" style={{background:'#2563EB'}}>Start free with Google</button>)
+                      : <button onClick={() => openAuth('login')} className="py-2.5 rounded-xl text-sm font-semibold text-white" style={{background:'#2563EB'}}>Create a free account</button>)
                   : mine
                     ? <p className="text-center text-sm py-2.5" style={{color:'var(--muted)'}}>You're on this plan{user?.planUntil ? ` until ${user.planUntil}` : ''}.</p>
                     : sent === p.id

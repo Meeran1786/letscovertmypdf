@@ -455,7 +455,7 @@ function PrivacyPage({ onTool }) {
         <div className="card p-5 space-y-2">
           <h2 className="font-bold" style={{color:'var(--text)'}}>What we do store</h2>
           <ul className="text-sm list-disc pl-5 space-y-1" style={{color:'var(--muted)'}}>
-            <li>Your account: the name and email from your Google sign-in. We never see or store a password.</li>
+            <li>If you create an account: your name and email from Google, Microsoft or your email link. We never see or store a password. On-device tools need no account at all.</li>
             <li>Your credit balance, and a log of each use: which tool, when, how many files and the credits it cost. Never the file, its name or its contents.</li>
             <li>Your saved signature and theme choice stay in your own browser's storage, never on our servers.</li>
           </ul>
