@@ -111,3 +111,40 @@ function AdCarousel({ placement = 'home' }) {
     </section>
   );
 }
+
+/* Our sister brands, as a quiet row of links in the footer. Uses the same
+   banners managed on /admin (home and all-page placements whose link goes to
+   another site), so the admin page stays the one place to edit them. Views and
+   clicks are counted the same way as for the banners: only the banner id is sent. */
+function FamilyLinks() {
+  const { useState, useEffect } = React;
+  const [links, setLinks] = useState([]);
+  useEffect(() => {
+    let live = true;
+    fetch('/ads.json', { cache: 'no-cache' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(j => {
+        if (!live || !j || j.enabled === false) return;
+        const seen = new Set();
+        const list = (j.slides || [])
+          .filter(s => ['home', 'all', undefined].includes(s.placement) && /^https?:\/\//i.test(s.href || ''))
+          .map(s => ({ id: s.id, href: s.href, name: s.title }))
+          .filter(s => s.name && !seen.has(s.name) && seen.add(s.name));
+        setLinks(list);
+        list.forEach(s => { if (!adsSeen.has(s.id)) { adsSeen.add(s.id); adBeacon(s.id, 'view'); } });
+      })
+      .catch(() => {});
+    return () => { live = false; };
+  }, []);
+  if (!links.length) return null;
+  return (
+    <nav aria-label="Our other products" className="max-w-7xl mx-auto px-4 pt-6 flex flex-wrap items-center justify-center md:justify-start gap-x-4 gap-y-2 text-xs" style={{ color: 'var(--subtle)' }}>
+      <span className="font-semibold uppercase tracking-wider">From the Maqsusi family</span>
+      {links.map(s => (
+        <a key={s.id} href={s.href} target="_blank" rel="noopener noreferrer" onClick={() => adBeacon(s.id, 'click')} className="hover:text-blue-400 transition-colors underline-offset-2 hover:underline">
+          {s.name}<span className="sr-only"> (opens in a new tab)</span>
+        </a>
+      ))}
+    </nav>
+  );
+}

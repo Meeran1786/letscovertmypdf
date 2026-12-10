@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="msvalidate.01" content="5CB2CF82B0007B5F78B0239AB2708D13" />
-  <title>LetsConvertPDF — Private PDF Tools That Never Upload Your Files</title>
+  <title>LetsConvertPDF — Private PDF Tools That Run on Your Device</title>
   <meta name="description" content="Free PDF tools that run on your device: merge, split, compress, sign, OCR, chat with PDF and AI summaries. Your files never leave your browser. Start free with 1,000 credits." />
   <meta name="keywords" content="PDF tools, merge PDF, split PDF, compress PDF, convert PDF, Word to PDF, Excel to PDF, PDF to Word, online PDF editor" />
   <meta name="author" content="Maqsusi Digital Industries Software" />
@@ -28,6 +28,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Dancing+Script:wght@600&family=Great+Vibes&family=Caveat:wght@600&display=swap" rel="stylesheet" />
+  <script src="/js/strict.js"></script>
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
@@ -263,10 +264,11 @@ function AuthProvider({ children }) {
   useEffect(() => {
     // Refresh the saved profile (admin flag, suspension) on every visit.
     if (token) {
+      // Only a 401 means the session is gone. A rate limit or a network blip must not sign the user out.
       fetch('/api/auth/me', { headers:{ Authorization:`Bearer ${token}` } })
-        .then(r => r.json()).then(d => {
+        .then(r => r.json().then(d => [r.status, d])).then(([status, d]) => {
           if (d.user) { setUser(d.user); localStorage.setItem('lcpdf-user', JSON.stringify(d.user)); }
-          else { setToken(null); setUser(null); localStorage.removeItem('lcpdf-token'); localStorage.removeItem('lcpdf-user'); }
+          else if (status === 401) { setToken(null); setUser(null); localStorage.removeItem('lcpdf-token'); localStorage.removeItem('lcpdf-user'); }
         }).catch(() => {});
     }
   }, []);
@@ -354,6 +356,8 @@ const ICONS = {
   google:'M21.35 11.1h-9.18v2.73h5.51c-.25 1.21-.96 2.25-2.05 2.93l-.01.06 2.98 2.3.21.02c1.89-1.75 2.98-4.32 2.98-7.04 0-.58-.05-1.14-.14-1.68zM12.17 21c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.35l-3.03 2.87C3.54 18.84 7.57 21 12.17 21zM6.01 12.1a6.4 6.4 0 0 1 0-4.2V5.03H2.35a10.01 10.01 0 0 0 0 9.94l3.66-2.87zM12.17 5.57c1.62 0 3.06.56 4.21 1.64l3.15-3.15A10 10 0 0 0 12.17 1C7.57 1 3.54 3.16 1.32 6.57L4.98 9.44c.87-2.6 3.3-3.87 7.19-3.87z',
   zoomIn:'M21 21l-6-6m2-5a7 7 0 1 1-14 0 7 7 0 0 1 14 0zM10 7v3m0 0v3m0-3h3m-3 0H7',
   zoomOut:'M21 21l-6-6m2-5a7 7 0 1 1-14 0 7 7 0 0 1 14 0zM13 10H7',
+  shield:'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z',
+  shieldCheck:'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10zM9 12l2 2 4-4',
   lock:'M19 11H5a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2zM7 11V7a5 5 0 0 1 10 0v4',
   clock:'M12 8v4l3 3m6-3a9 9 0 1 1-18 0 9 9 0 0 1 18 0z',
   sparkle:'M12 2l1.8 5.6L19 9l-5.2 1.4L12 16l-1.8-5.6L5 9l5.2-1.4L12 2z',
@@ -471,6 +475,22 @@ TOOLS.forEach(x => { x.color = CAT_COLOR[x.cat] || 'blue'; });
    NEW the badge stopped meaning anything. Update this list when tools ship. */
 const NEW_TOOLS = new Set(['resize', 'linearize', 'metadata', 'removemeta', 'sanitize']);
 TOOLS.forEach(x => { x.isNew = NEW_TOOLS.has(x.id); });
+
+/* Strict Offline Mode (public/js/strict.js holds the setting and the upload
+   guard). When it is on, server tools are shown as off and can't be run. */
+function useStrict() {
+  const [on, setOn] = useState(() => !!window.LCP_STRICT?.on);
+  useEffect(() => window.LCP_STRICT ? window.LCP_STRICT.subscribe(setOn) : undefined, []);
+  return on;
+}
+const setStrict = v => window.LCP_STRICT?.set(v);
+const offInStrict = (tool, strict) => strict && tool.engine === 'server';
+
+/* Files dropped on the home page are handed to the tool the user picks, in
+   memory only: they are never uploaded or stored. */
+let HANDOFF = null;
+const handOff = (toolId, files) => { HANDOFF = { toolId, files }; };
+const takeHandOff = toolId => { const h = HANDOFF; HANDOFF = null; return h && h.toolId === toolId ? h.files : null; };
 
 /* ══════════════════════════════════════
    GOOGLE SIGN-IN
@@ -662,7 +682,7 @@ function UsageBadge({ status }) {
 }
 
 /* Shown in place of the file picker until the visitor signs in. */
-function SignInGate({ tool, onSignIn }) {
+function SignInGate({ tool, onSignIn, pending = 0 }) {
   return (
     <div className="card p-8 text-center space-y-4 anim-up">
       <div className="w-14 h-14 mx-auto rounded-2xl flex items-center justify-center" style={{background:'rgba(37,99,235,0.1)',border:'1px solid rgba(37,99,235,0.3)'}}>
@@ -672,7 +692,24 @@ function SignInGate({ tool, onSignIn }) {
       <p className="text-sm max-w-md mx-auto" style={{color:'var(--muted)'}}>
         {tr('gate.sub','Free accounts get 1,000 credits every month. Most tools cost 10 credits a use, AI and OCR tools 25. Your files are still processed on your own device.')}
       </p>
+      {pending > 0 && <p className="text-sm font-medium" style={{color:'var(--c-green)'}}>{pending === 1 ? 'Your file is ready.' : `Your ${pending} files are ready.`} It opens here as soon as you sign in. It stays on your device.</p>}
       <button onClick={onSignIn} className="px-6 py-3 rounded-xl font-bold text-white text-sm" style={{background:'#2563EB'}}>{tr('nav.signin','Sign in with Google')}</button>
+    </div>
+  );
+}
+
+/* Shown on a server tool while Strict Offline Mode is on. */
+function StrictOffNotice({ tool }) {
+  return (
+    <div className="card p-8 text-center space-y-4 anim-up" role="status">
+      <div className="w-14 h-14 mx-auto rounded-2xl flex items-center justify-center" style={{background:'rgba(16,185,129,0.1)',border:'1px solid rgba(16,185,129,0.35)',color:'var(--c-green)'}}>
+        <Ic n="shieldCheck" sz={24}/>
+      </div>
+      <h2 className="text-lg font-bold" style={{color:'var(--text)'}}>{tr('strict.offTitle','Off in Strict Offline Mode')}</h2>
+      <p className="text-sm max-w-md mx-auto" style={{color:'var(--muted)'}}>
+        {tool.label} {tr('strict.offSub','converts files on our server, so it needs to upload your file. Strict Offline Mode blocks every upload, so this tool is turned off.')}
+      </p>
+      <button onClick={() => setStrict(false)} className="px-5 py-2.5 rounded-xl font-semibold text-sm" style={{background:'var(--bg-card)',border:'1px solid var(--border-s)',color:'var(--text)'}}>{tr('strict.turnOff','Turn off Strict Offline Mode')}</button>
     </div>
   );
 }
@@ -1119,6 +1156,11 @@ function Workspace({ tool, onBack, preset }) {
   const [showUpgrade, setShowUpgrade] = useState(false);
   const [resultNote, setResultNote] = useState('');
   const col = C[tool.color]||C.blue;
+  const strict = useStrict();
+  const strictOff = offInStrict(tool, strict);
+  // Files dropped on the home page wait here until the tool can take them.
+  const [handed] = useState(() => takeHandOff(tool.id));
+  const pendingRef = useRef(handed);
 
   const refreshUsage = useCallback(() => {
     fetchUsageStatus(tool.id, token).then(setUsageStatus).catch(() => setUsageStatus(null));
@@ -1136,6 +1178,12 @@ function Workspace({ tool, onBack, preset }) {
     setFiles(ok); setState('config');
     setError(ok.length < picked.length ? 'Some files were skipped because they are not the right type.' : '');
   };
+  useEffect(() => {
+    const f = pendingRef.current;
+    if (!f || !isAuthenticated || strictOff) return;
+    pendingRef.current = null;
+    handleFiles(tool.multi || tool.batch ? f : [f[0]]);
+  }, [isAuthenticated, strictOff]);
   const removeFile  = i => setFiles(f=>{const n=f.filter((_,idx)=>idx!==i); if(!n.length) setState('drop'); return n;});
   const moveFile    = (i,dir) => setFiles(f=>{const n=[...f];const j=i+dir;if(j<0||j>=n.length)return f;[n[i],n[j]]=[n[j],n[i]];return n;});
   const fmtSz = b => b>1048576?`${(b/1048576).toFixed(2)} MB`:`${(b/1024).toFixed(1)} KB`;
@@ -1223,8 +1271,9 @@ function Workspace({ tool, onBack, preset }) {
 
         {/* Drop */}
         {state==='drop' && error && <div className="rounded-xl p-3 mb-4 text-sm" style={{background:'rgba(239,68,68,0.1)',color:'var(--c-red)',border:'1px solid rgba(239,68,68,0.3)'}}>{error}</div>}
-        {state==='drop' && !isAuthenticated && <SignInGate tool={tool} onSignIn={() => openAuth('login')}/>}
-        {state==='drop' && isAuthenticated && <DropZone tool={tool} onFiles={handleFiles} disabled={quotaExhausted}/>}
+        {state==='drop' && strictOff && <StrictOffNotice tool={tool}/>}
+        {state==='drop' && !strictOff && !isAuthenticated && <SignInGate tool={tool} pending={handed?.length || 0} onSignIn={() => openAuth('login')}/>}
+        {state==='drop' && !strictOff && isAuthenticated && <DropZone tool={tool} onFiles={handleFiles} disabled={quotaExhausted}/>}
 
         {/* AI tools: chat / summarise */}
         {state==='config' && tool.ai && (
@@ -1391,23 +1440,31 @@ function Workspace({ tool, onBack, preset }) {
 /* ══════════════════════════════════════
    TOOL CARD
 ══════════════════════════════════════ */
-function ToolCard({ tool, onClick }) {
+function ToolCard({ tool, onClick, strict }) {
   const col = C[tool.color]||C.blue;
+  const off = offInStrict(tool, strict);
   return (
-    <a href={`/${tool.slug}`} onClick={e=>{if(e.metaKey||e.ctrlKey||e.shiftKey)return;e.preventDefault();onClick();}} className="card card-hover text-left p-5 w-full group block relative" style={{borderColor:'var(--border)'}}>
-      {tool.isNew && <span className="absolute top-3 right-3 text-[10px] font-bold px-1.5 py-0.5 rounded" style={{background:'rgba(6,182,212,0.15)',color:'var(--c-cyan)'}}>NEW</span>}
-      <div className="w-11 h-11 rounded-xl flex items-center justify-center mb-4" style={{background:col.bg,border:`1px solid ${col.bd}`}}>
-        <svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke="currentColor" style={{color:col.ic}} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="transition-transform duration-300 group-hover:scale-110">
+    <a href={`/${tool.slug}`} onClick={e=>{if(e.metaKey||e.ctrlKey||e.shiftKey)return;e.preventDefault();onClick();}}
+      className={`card card-hover text-left p-3.5 w-full group flex items-start gap-3 relative ${off?'opacity-50':''}`} style={{borderColor:'var(--border)'}}
+      aria-label={`${tool.label}: ${tool.desc}${off ? ' (off in Strict Offline Mode)' : ''}`}>
+      <div className="w-10 h-10 shrink-0 rounded-xl flex items-center justify-center" style={{background:col.bg,border:`1px solid ${col.bd}`}}>
+        <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" style={{color:col.ic}} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           {(ICONS[tool.icon]||ICONS.file).split('M').filter(Boolean).map((s,i)=><path key={i} d={'M'+s}/>)}
         </svg>
       </div>
-      <h3 className="font-semibold text-sm mb-1 group-hover:text-blue-400 transition-colors" style={{color:'var(--text)'}}>{tool.label}</h3>
-      <p className="text-xs leading-relaxed line-clamp-2" style={{color:'var(--muted)'}}>{tool.desc}</p>
-      <div className="flex items-center justify-between mt-4">
-        <span className="text-xs px-2 py-0.5 rounded-full" style={{background:col.badge,color:col.ic}}>{tool.cat}</span>
-        {tool.engine==='client'
-          ? <span title="Runs on your device. Never uploaded." className="inline-flex items-center gap-1 text-[11px] font-medium" style={{color:'var(--c-green)'}}><Ic n="lock" sz={12}/>{tr('engine.device','On device')}</span>
-          : <span title="Processed on our secure server." className="inline-flex items-center gap-1 text-[11px] font-medium" style={{color:'var(--muted)'}}><Ic n="server" sz={12}/>{tr('engine.server','Server')}</span>}
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2 mb-0.5">
+          <h3 className="font-semibold text-sm truncate group-hover:text-blue-400 transition-colors" style={{color:'var(--text)'}}>{tool.label}</h3>
+          {tool.isNew && <span className="shrink-0 text-[9px] font-bold px-1 py-px rounded" style={{background:'rgba(6,182,212,0.15)',color:'var(--c-cyan)'}}>NEW</span>}
+        </div>
+        <p className="text-xs leading-snug line-clamp-1" style={{color:'var(--muted)'}}>{tool.desc}</p>
+        <div className="mt-1.5">
+          {tool.engine==='client'
+            ? <span title="Runs on your device. Never uploaded." className="inline-flex items-center gap-1 text-[11px] font-medium" style={{color:'var(--c-green)'}}><Ic n="lock" sz={11}/>{tr('engine.device','On device')}</span>
+            : off
+              ? <span className="inline-flex items-center gap-1 text-[11px] font-medium" style={{color:'var(--muted)'}}><Ic n="server" sz={11}/>{tr('strict.badge','Server · off in Strict Offline Mode')}</span>
+              : <span title="Processed on our secure server." className="inline-flex items-center gap-1 text-[11px] font-medium" style={{color:'var(--muted)'}}><Ic n="server" sz={11}/>{tr('engine.server','Server')}</span>}
+        </div>
       </div>
     </a>
   );
@@ -1416,9 +1473,6 @@ function ToolCard({ tool, onClick }) {
 /* ══════════════════════════════════════
    HOME PAGE
 ══════════════════════════════════════ */
-/* The tools most people come for. On "All" these show as cards and the rest
-   as a compact list, so the page doesn't open on a wall of 60 cards. */
-const POPULAR = ['merge','compress','pdf2word','edit','sign','split','word2pdf','chat','protect','pdf2jpg'];
 const SEARCH_STOP = new Set(['a','an','the','to','and','then','it','this','these','them','my','me','pdf','pdfs','file','files','into','with','of','for','in','on','please','i','want','need']);
 function searchTools(q, cat) {
   const inCat = TOOLS.filter(t => cat==='All' || t.cat===cat);
@@ -1432,59 +1486,130 @@ function searchTools(q, cat) {
   return inCat.map(t => [t, score(t)]).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).map(([t]) => t);
 }
 
+/* What the visitor can do with the files they dropped on the home page.
+   Each action opens the tool with the files already loaded. */
+const OFFICE = { word2pdf:['.docx','.doc','.odt','.rtf'], excel2pdf:['.xlsx','.xls'], ppt2pdf:['.pptx','.ppt'] };
+const HERO_ACCEPT = ['.pdf', 'image/*', ...Object.values(OFFICE).flat()].join(',');
+function suggestActions(files) {
+  const ext = f => ((f.name || '').match(/\.[^.]+$/) || [''])[0].toLowerCase();
+  const pdfs = files.filter(f => ext(f) === '.pdf' || f.type === 'application/pdf');
+  const imgs = files.filter(f => (f.type || '').startsWith('image/') && ext(f) !== '.svg');
+  const out = [];
+  const add = (id, label, subset) => { const t = TOOLS.find(x => x.id === id); if (t && subset.length) out.push({ tool: t, label, files: subset }); };
+  if (pdfs.length > 1) {
+    add('merge', tr('drop.merge','Merge into one PDF'), pdfs);
+    if (pdfs.length === 2) add('compare', tr('drop.compare','Compare the two'), pdfs);
+    add('compress', tr('drop.compressAll','Compress all'), pdfs);
+    add('extract', tr('drop.extract','Invoices to Excel'), pdfs);
+    add('watermark', tr('drop.watermarkAll','Watermark all'), pdfs);
+    add('protect', tr('drop.protectAll','Password-protect all'), pdfs);
+    add('workflow', tr('drop.workflow','Run a workflow'), pdfs);
+  } else if (pdfs.length === 1) {
+    add('compress', tr('drop.compress','Compress'), pdfs);
+    add('split', tr('drop.split','Split'), pdfs);
+    add('sign', tr('drop.sign','Sign'), pdfs);
+    add('redact', tr('drop.redact','Redact'), pdfs);
+    add('chat', tr('drop.chat','Chat with PDF'), pdfs);
+    add('edit', tr('drop.edit','Edit'), pdfs);
+    add('pdf2word', tr('drop.convert','Convert to Word'), pdfs);
+    add('organize', tr('drop.organize','Organize pages'), pdfs);
+    add('protect', tr('drop.protect','Password-protect'), pdfs);
+  }
+  if (imgs.length) add('img2pdf', imgs.length > 1 ? tr('drop.imgs','Images to one PDF') : tr('drop.img','Image to PDF'), imgs);
+  Object.entries(OFFICE).forEach(([id, exts]) => add(id, TOOLS.find(t => t.id === id)?.label || id, files.filter(f => exts.includes(ext(f)))));
+  return out;
+}
+
+/* The drop zone inside the hero. Dropped files stay in this tab's memory
+   until the visitor picks a tool; nothing is uploaded here. */
+function HeroDrop({ onTool }) {
+  const strict = useStrict();
+  const inputRef = useRef(); const [drag, setDrag] = useState(false); const [files, setFiles] = useState([]);
+  const actions = useMemo(() => suggestActions(files), [files]);
+  const pick = list => { const f = Array.from(list || []).filter(Boolean); if (f.length) setFiles(f); };
+  const go = a => { if (offInStrict(a.tool, strict)) return; handOff(a.tool.id, a.files); onTool(a.tool); };
+  const names = files.map(f => f.name);
+
+  if (files.length) return (
+    <div className="card p-5 sm:p-6 anim-up" style={{background:'var(--bg-elev)',border:'2px solid var(--c-blue)'}} aria-live="polite">
+      <div className="flex items-start gap-3 mb-4">
+        <div className="w-10 h-10 shrink-0 rounded-xl flex items-center justify-center" style={{background:'rgba(37,99,235,0.12)',color:'var(--c-blue)'}}><Ic n="file" sz={18}/></div>
+        <div className="min-w-0 flex-1">
+          <p className="font-semibold text-sm" style={{color:'var(--text)'}}>{files.length === 1 ? tr('drop.one','1 file ready') : `${files.length} ${tr('drop.many','files ready')}`}</p>
+          <p className="text-xs truncate" style={{color:'var(--muted)'}} title={names.join(', ')}>{names.slice(0, 3).join(', ')}{names.length > 3 ? ` +${names.length - 3}` : ''}</p>
+        </div>
+        <button onClick={() => setFiles([])} className="text-xs font-semibold px-2.5 py-1 rounded-lg" style={{color:'var(--muted)',border:'1px solid var(--border-s)'}}>{tr('drop.clear','Clear')}</button>
+      </div>
+      {actions.length ? <>
+        <p className="text-xs font-semibold uppercase tracking-wider mb-2.5" style={{color:'var(--subtle)'}}>{tr('drop.what','What do you want to do?')}</p>
+        <div className="grid grid-cols-2 gap-2">
+          {actions.map(a => { const off = offInStrict(a.tool, strict); const col = C[a.tool.color] || C.blue; return (
+            <button key={a.tool.id} onClick={() => go(a)} disabled={off} title={off ? tr('strict.offTitle','Off in Strict Offline Mode') : a.tool.desc}
+              className={`flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-semibold text-left transition-all ${off ? 'opacity-45 cursor-not-allowed' : 'hover:scale-[1.02]'}`}
+              style={{background:'var(--bg-card)',border:`1px solid ${col.bd}`,color:'var(--text)'}}>
+              <span style={{color:col.ic}} className="shrink-0"><Ic n={a.tool.icon} sz={16}/></span>
+              <span className="flex-1 leading-tight">{a.label}</span>
+              {a.tool.engine === 'client' ? <span className="shrink-0" style={{color:'var(--c-green)'}} aria-label="On device"><Ic n="lock" sz={12}/></span> : <span className="shrink-0" style={{color:'var(--muted)'}} aria-label="Server"><Ic n="server" sz={12}/></span>}
+            </button>
+          ); })}
+        </div>
+        <p className="text-xs mt-3 flex items-center gap-1.5" style={{color:'var(--muted)'}}><span style={{color:'var(--c-green)'}}><Ic n="lock" sz={12}/></span>{tr('drop.private','Green-lock actions run on this device. Your files are not uploaded.')}</p>
+      </> : <p className="text-sm" style={{color:'var(--muted)'}}>{tr('drop.unknown','We can\'t open this kind of file here. Drop a PDF, an image, or a Word, Excel or PowerPoint file.')}</p>}
+    </div>
+  );
+
+  return (
+    <div role="button" tabIndex={0} aria-label={tr('drop.title','Drop PDFs or images here')}
+      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); inputRef.current.click(); } }}
+      onClick={() => inputRef.current.click()}
+      onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
+      onDrop={e => { e.preventDefault(); setDrag(false); pick(e.dataTransfer.files); }}
+      className={`rounded-2xl border-2 border-dashed p-8 sm:p-10 text-center cursor-pointer transition-all focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-400 ${drag ? 'scale-[1.01]' : ''}`}
+      style={{borderColor:'var(--c-blue)',background:drag?'rgba(37,99,235,0.14)':'rgba(37,99,235,0.06)'}}>
+      <input ref={inputRef} type="file" multiple className="hidden" accept={HERO_ACCEPT} onChange={e => { pick(e.target.files); e.target.value = ''; }}/>
+      <div className="w-16 h-16 mx-auto rounded-2xl flex items-center justify-center mb-4" style={{background:'#2563EB',color:'#fff'}}><Ic n="upload" sz={28}/></div>
+      <p className="font-bold text-lg mb-1" style={{color:'var(--text)'}}>{tr('drop.title','Drop PDFs or images here')}</p>
+      <p className="text-sm mb-5" style={{color:'var(--muted)'}}>{tr('drop.sub','We suggest what to do next. Your files stay on this device.')}</p>
+      <span className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl font-semibold text-sm text-white" style={{background:'#2563EB'}}><Ic n="upload" sz={15}/>{tr('drop.choose','Choose files')}</span>
+    </div>
+  );
+}
+
 function HomePage({ onTool, cat, setCat, onPrivacy, onCommand, onAudience, onTrust }) {
   const [search, setSearch] = useState('');
-  const [showAll, setShowAll] = useState(false);
   const { isAuthenticated, user, openAuth } = useAuth();
+  const strict = useStrict();
 
   const filtered = useMemo(() => searchTools(search, cat), [cat, search]);
   const searching = !!search.trim();
-  const compactView = cat==='All' && !searching && !showAll;
-  const popular = POPULAR.map(id => TOOLS.find(t => t.id === id)).filter(Boolean);
 
   return (
     <div>
-      {/* Banners, right under the menu */}
-      <div className="pt-20 sm:pt-[5.25rem]"><AdCarousel placement="home"/></div>
-
-      {/* Hero */}
-      <section className="hero-glow pt-10 sm:pt-14 pb-12 sm:pb-16 px-4">
-        <div className="max-w-7xl mx-auto grid lg:grid-cols-[1.25fr_1fr] gap-10 lg:gap-14 items-center">
+      {/* Hero: copy on the left, drop zone on the right */}
+      <section className="hero-glow pt-24 sm:pt-28 pb-12 sm:pb-16 px-4">
+        <div className="max-w-7xl mx-auto grid lg:grid-cols-[1.15fr_1fr] gap-10 lg:gap-14 items-center">
           <div className="text-center lg:text-left">
             <p className="text-xs sm:text-sm font-semibold uppercase tracking-[0.18em] text-blue-400 mb-4">{tr('hero.eyebrow','Private PDF platform for professionals')}</p>
             <h1 className="text-3xl sm:text-4xl md:text-5xl font-extrabold mb-5 leading-[1.1] tracking-tight" style={{color:'var(--text)'}}>
-              {tr('hero.t1','PDF tools that')} <span className="gradient-text">{tr('hero.t2','never upload your files')}</span>
+              {tr('hero.t1','Private PDF tools')} <span className="gradient-text">{tr('hero.t2','that run on your device')}</span>
             </h1>
-            <p className="text-base sm:text-lg max-w-xl mx-auto lg:mx-0 mb-7 leading-relaxed" style={{color:'var(--muted)'}}>
+            <p className="text-base sm:text-lg max-w-xl mx-auto lg:mx-0 mb-2 sm:mb-7 leading-relaxed" style={{color:'var(--muted)'}}>
               {tr('hero.sub','Merge, compress, sign, OCR, and chat with your PDFs using AI that runs on your own device. Your documents stay with you. Start free with 1,000 credits a month, no watermarks.')}
             </p>
-            <div className="flex flex-wrap gap-3 justify-center lg:justify-start mb-7">
+            <div className="hidden sm:flex flex-wrap gap-3 justify-center lg:justify-start mb-7">
               {isAuthenticated
                 ? <a href="#tools" className="px-5 py-3 rounded-xl font-semibold text-white text-sm shadow-lg" style={{background:'#2563EB'}}>{tr('hero.browse','Browse all tools')}</a>
                 : <button onClick={() => openAuth('login')} className="px-5 py-3 rounded-xl font-semibold text-white text-sm shadow-lg" style={{background:'#2563EB'}}>{tr('hero.start','Start free with Google')}</button>}
               <button onClick={onPrivacy} className="px-5 py-3 rounded-xl font-semibold text-sm" style={{background:'var(--bg-card)',border:'1px solid var(--border-s)',color:'var(--text)'}}>{tr('hero.how','How we keep files private')}</button>
             </div>
-            <div className="flex flex-wrap items-center justify-center lg:justify-start gap-x-5 gap-y-2 text-sm" style={{color:'var(--muted)'}}>
+            <div className="hidden sm:flex flex-wrap items-center justify-center lg:justify-start gap-x-5 gap-y-2 text-sm" style={{color:'var(--muted)'}}>
               {[tr('chip.google','Secure Google sign-in'),tr('chip.device','Files stay on your device'),tr('chip.ai','On-device AI')].map(l=>(
                 <span key={l} className="inline-flex items-center gap-1.5"><span className="text-emerald-400">✓</span>{l}</span>
               ))}
             </div>
           </div>
 
-          <div className="card p-6 sm:p-7" style={{background:'var(--bg-elev)'}}>
-            <p className="text-xs font-semibold uppercase tracking-wider mb-5" style={{color:'var(--subtle)'}}>{tr('hero.trust','Built for confidential work')}</p>
-            <div className="grid grid-cols-2 gap-x-6 gap-y-6">
-              {[[`${TOOLS.filter(t=>t.engine==='client').length}/${TOOLS.length}`,tr('stat.device','Tools run on your device')],['0',tr('stat.ai','Files uploaded by AI tools')],['1,000',tr('stat.credits','Free credits every month')],['Google',tr('stat.signin','Verified sign-in for every user')]].map(([v,l])=>(
-                <div key={l}>
-                  <p className="font-bold text-2xl sm:text-3xl text-blue-400 leading-none mb-1.5">{v}</p>
-                  <p className="text-xs sm:text-sm leading-snug" style={{color:'var(--muted)'}}>{l}</p>
-                </div>
-              ))}
-            </div>
-            <div className="mt-6 pt-5 text-xs sm:text-sm leading-relaxed" style={{borderTop:'1px solid var(--border)',color:'var(--muted)'}}>
-              {tr('hero.who','Designed for confidential documents at banks, CA firms, accounting practices and audit teams.')}
-            </div>
-          </div>
+          <HeroDrop onTool={onTool}/>
         </div>
 
         <div className="max-w-3xl mx-auto mt-10 sm:mt-12 space-y-3">
@@ -1492,11 +1617,11 @@ function HomePage({ onTool, cat, setCat, onPrivacy, onCommand, onAudience, onTru
         </div>
       </section>
 
-      {/* Grid */}
+      {/* Tool grid, filtered by category tabs */}
       <section id="tools" className="px-4 pb-24 max-w-7xl mx-auto scroll-mt-20">
-        <div className="flex items-center gap-2 mb-7 overflow-x-auto pb-1">
+        <div className="flex items-center gap-2 mb-5 overflow-x-auto pb-1" role="tablist" aria-label={tr('nav.tools','Tools')}>
           {CATEGORIES.map(c=>(
-            <button key={c} onClick={()=>setCat(c)}
+            <button key={c} role="tab" aria-selected={cat===c} onClick={()=>setCat(c)}
               className="shrink-0 px-4 py-1.5 rounded-full text-sm font-medium transition-all"
               style={{background:cat===c?'#2563EB':'var(--bg-card)',border:`1px solid ${cat===c?'#2563EB':'var(--border-s)'}`,color:cat===c?'#fff':'var(--muted)'}}>
               {tr('cat.'+c, c)} <span className="ml-1 text-xs opacity-60">{c==='All'?TOOLS.length:TOOLS.filter(t=>t.cat===c).length}</span>
@@ -1507,33 +1632,9 @@ function HomePage({ onTool, cat, setCat, onPrivacy, onCommand, onAudience, onTru
           <span className="inline-flex items-center gap-1.5"><span style={{color:'var(--c-green)'}}><Ic n="lock" sz={13}/></span><span><strong style={{color:'var(--text)'}}>{tr('engine.device','On device')}</strong>: {tr('legend.device','runs in your browser, the file is never uploaded')}</span></span>
           <span className="inline-flex items-center gap-1.5"><Ic n="server" sz={13}/><span><strong style={{color:'var(--text)'}}>{tr('engine.server','Server')}</strong>: {tr('legend.server','a few conversions, like Word and Excel, run on our secure server')}</span></span>
         </p>
-        {compactView ? (<>
-          <h2 className="text-sm font-semibold mb-3" style={{color:'var(--text)'}}>{tr('home.popular','Most used')}</h2>
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-4">
-            {popular.map(t=><ToolCard key={t.id} tool={t} onClick={()=>onTool(t)}/>)}
-          </div>
-          <div className="card p-5 sm:p-6 mt-8">
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-              <h2 className="text-sm font-semibold" style={{color:'var(--text)'}}>{tr('home.alltools','All tools')} <span className="font-normal" style={{color:'var(--muted)'}}>({TOOLS.length})</span></h2>
-              <button onClick={()=>setShowAll(true)} className="text-xs font-semibold px-3 py-1.5 rounded-lg" style={{color:'var(--c-blue)',border:'1px solid var(--border-s)'}}>{tr('home.showcards','Show all as cards')}</button>
-            </div>
-            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-5">
-              {CATEGORIES.slice(1).map(c => { const col = C[CAT_COLOR[c]] || C.blue; return (
-                <div key={c}>
-                  <button onClick={()=>setCat(c)} className="text-xs font-semibold uppercase tracking-wider mb-2 hover:underline" style={{color:col.ic}}>{tr('cat.'+c, c)}</button>
-                  <ul className="flex flex-wrap gap-x-3 gap-y-1.5 text-sm">
-                    {TOOLS.filter(t=>t.cat===c).map(t=>(
-                      <li key={t.id}><a href={`/${t.slug}`} onClick={e=>{if(e.metaKey||e.ctrlKey||e.shiftKey)return;e.preventDefault();onTool(t);}} className="hover:underline" style={{color:'var(--text)'}}>{t.label}</a></li>
-                    ))}
-                  </ul>
-                </div>
-              ); })}
-            </div>
-          </div>
-        </>) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-4">
-          {filtered.map(t=><ToolCard key={t.id} tool={t} onClick={()=>onTool(t)}/>)}
-        </div>)}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+          {filtered.map(t=><ToolCard key={t.id} tool={t} strict={strict} onClick={()=>onTool(t)}/>)}
+        </div>
         {filtered.length===0 && (
           <div className="text-center py-20" style={{color:'var(--subtle)'}}>
             <p className="mb-2 text-4xl">🔍</p><p>{tr('nomatch','No tools matching')} "<span style={{color:'var(--muted)'}}>{search}</span>"</p>
@@ -1606,6 +1707,37 @@ function LangHint() {
   );
 }
 
+/* The Strict Offline Mode switch in the menu bar, and the status pill that
+   stays on screen while the mode is on. */
+function StrictToggle() {
+  const on = useStrict();
+  return (
+    <button type="button" role="switch" aria-checked={on} aria-label={tr('strict.label','Strict Offline')} onClick={() => setStrict(!on)}
+      title={on ? tr('strict.tipOn','Strict Offline Mode is on: no file can leave this device. Click to turn off.') : tr('strict.tipOff','Turn on Strict Offline Mode: block every upload and turn off server tools.')}
+      className="h-9 px-2.5 rounded-xl flex items-center gap-1.5 text-xs font-semibold transition-all"
+      style={on
+        ? {background:'rgba(16,185,129,0.15)',border:'1px solid rgba(16,185,129,0.55)',color:'var(--c-green)'}
+        : {background:'var(--bg-input)',border:'1px solid var(--border-s)',color:'var(--muted)'}}>
+      <Ic n={on ? 'shieldCheck' : 'shield'} sz={15}/>
+      <span className="hidden 2xl:inline">{tr('strict.label','Strict Offline')}</span>
+      <span aria-hidden="true" className="relative inline-block w-7 h-4 rounded-full transition-colors" style={{background:on?'var(--c-green)':'var(--border-s)'}}>
+        <span className="absolute top-0.5 w-3 h-3 rounded-full bg-white transition-all" style={{left:on?'0.875rem':'0.125rem'}}/>
+      </span>
+    </button>
+  );
+}
+function StrictIndicator() {
+  const on = useStrict();
+  if (!on) return null;
+  return (
+    <div role="status" className="fixed left-3 bottom-3 z-40 max-w-[calc(100vw-6rem)] flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold shadow-lg anim-up"
+      style={{background:'var(--bg-elev)',border:'1px solid rgba(16,185,129,0.55)',color:'var(--c-green)'}}>
+      <Ic n="shieldCheck" sz={15}/>
+      <span>{tr('strict.on','Strict Offline Mode: no file can leave this device. Server tools are off.')}</span>
+    </div>
+  );
+}
+
 function Navbar({ onHome, onCategory, onPrivacy, onCommand }) {
   const { isDark, toggle } = useTheme();
   const { user, logout, openAuth, isAuthenticated } = useAuth();
@@ -1673,6 +1805,7 @@ function Navbar({ onHome, onCategory, onPrivacy, onCommand }) {
               </div>
             )}
           </div>
+          <StrictToggle/>
           {/* Theme toggle */}
           <button onClick={toggle}
             className="w-9 h-9 rounded-xl flex items-center justify-center transition-all hover:scale-105"
@@ -1736,7 +1869,8 @@ function Navbar({ onHome, onCategory, onPrivacy, onCommand }) {
 function Footer({ onTool, onPrivacy, onTrust }) {
   return (
     <footer style={{borderTop:'1px solid var(--border)'}}>
-      <div className="max-w-7xl mx-auto px-4 pt-10 pb-24 md:pb-10 flex flex-col md:flex-row items-center justify-between gap-6">
+      <FamilyLinks/>
+      <div className="max-w-7xl mx-auto px-4 pt-6 pb-24 flex flex-col md:flex-row items-center justify-between gap-6">
         <div className="flex items-center gap-2.5">
           <div className="w-7 h-7 rounded-lg bg-blue-600 flex items-center justify-center font-bold text-white text-xs">L</div>
           <span className="font-semibold text-sm" style={{color:'var(--text)'}}>LetsConvertPDF</span>
@@ -1767,7 +1901,7 @@ function routeFromPath(path) {
   const tool = TOOLS.find(t => t.slug === slug);
   return tool ? { view:'tool', tool } : { view:'home' };
 }
-const TITLE_HOME = tr('home.title', 'LetsConvertPDF — Private PDF Tools That Never Upload Your Files');
+const TITLE_HOME = tr('home.title', 'LetsConvertPDF — Private PDF Tools That Run on Your Device');
 
 /* The server puts a how-to article for the tool inside #root. React replaces
    #root, so keep that article and show it under the tool: search engines read the
@@ -1840,6 +1974,7 @@ function App() {
             }
           </main>
           <Footer onTool={openTool} onPrivacy={openPrivacy} onTrust={openTrust}/>
+          <StrictIndicator/>
           {palette && <CommandPalette onRun={runCommand} onClose={() => setPalette(false)}/>}
           <ChatWidget/>
         </div>
