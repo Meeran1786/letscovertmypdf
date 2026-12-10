@@ -747,7 +747,7 @@ function homeArticle(html, lang) {
   const local = Object.keys(PAGES).filter(s => PAGES[s].local), server = Object.keys(PAGES).filter(s => !PAGES[s].local);
   const guides = en ? require('./guides').load(Object.keys(PAGES)) : [];
   return `<main style="max-width:720px;margin:0 auto;padding:96px 16px;font-family:system-ui,sans-serif;color:#E2E8F0">
-<h1>${esc(u('home.title', 'LetsConvertPDF — Private PDF Tools That Never Upload Your Files'))}</h1>
+<h1>${esc(u('home.title', 'LetsConvertPDF — Private PDF Tools That Run on Your Device'))}</h1>
 <p>${esc(en ? PRIVACY_PAGE.intro : u('home.desc', ''))}</p>
 <h2>${esc(en ? 'Tools that run on your device' : u('seo.more', 'More free, private PDF tools'))}</h2>${list(en ? local : [...local, ...server])}
 ${en ? `<h2>Conversions that use our server (files deleted within 60 seconds)</h2>${list(server)}` : ''}

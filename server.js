@@ -369,7 +369,9 @@ if (rateLimit) {
     message: { error: 'Too many attempts. Please wait a few minutes before trying again.' },
   });
   app.use('/api/', apiLimiter);
-  app.use('/api/auth/', authLimiter);
+  // Sign-in attempts only. Checking the current session (GET /api/auth/me runs on
+  // every page load) must not count, or a busy office behind one IP gets signed out.
+  app.use('/api/auth/', (req, res, next) => (req.method === 'GET' ? next() : authLimiter(req, res, next)));
 } else {
   console.warn('[Security] Rate limiting is DISABLED (express-rate-limit missing). Not recommended for production.');
 }
