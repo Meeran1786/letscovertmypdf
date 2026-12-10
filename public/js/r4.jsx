@@ -490,7 +490,7 @@ async function runToolR4(id, files, config, ui = {}) {
     case 'svg2pdf': return { bytes: await r4svgToPdf(files), name: `${files.length === 1 ? r4base(f.name) : 'drawings'}.pdf` };
     case 'resize': return { bytes: await r4resize(f, config.paper || 'A4'), name: `${config.paper || 'A4'}_${f.name}` };
     case 'linearize': { status('Optimising for fast web view…'); return { bytes: await r4linearize(f), name: `web_${f.name}`, note: 'The first page now shows while the rest is still downloading.' }; }
-    default: return null;
+    default: return typeof runToolR6 === 'function' ? runToolR6(id, files, config, ui) : null;
   }
 }
 

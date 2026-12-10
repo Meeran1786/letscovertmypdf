@@ -183,6 +183,7 @@
 <script type="text/babel" src="/js/r4.jsx"></script>
 <script type="text/babel" src="/js/ads.jsx"></script>
 <script type="text/babel" src="/js/r5.jsx"></script>
+<script type="text/babel" src="/js/r6.jsx"></script>
 <script type="text/babel">
 const { useState, useCallback, useRef, useEffect, useContext, createContext, useMemo } = React;
 
@@ -358,6 +359,8 @@ const ICONS = {
   zoomOut:'M21 21l-6-6m2-5a7 7 0 1 1-14 0 7 7 0 0 1 14 0zM13 10H7',
   shield:'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z',
   shieldCheck:'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10zM9 12l2 2 4-4',
+  bookmark:'M6 3h12v18l-6-4-6 4z',
+  speaker:'M11 5L6 9H2v6h4l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13',
   lock:'M19 11H5a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2zM7 11V7a5 5 0 0 1 10 0v4',
   clock:'M12 8v4l3 3m6-3a9 9 0 1 1-18 0 9 9 0 0 1 18 0z',
   sparkle:'M12 2l1.8 5.6L19 9l-5.2 1.4L12 16l-1.8-5.6L5 9l5.2-1.4L12 2z',
@@ -406,13 +409,13 @@ const TOOLS = [
   { id:'summarize',slug:'summarize-pdf',  label:'Summarize PDF',  desc:'Key points and action items in seconds, on your device.', icon:'summary', cat:'AI',     color:'cyan',    accept:'.pdf',       multi:false, engine:'client', ai:true, isNew:true },
   { id:'ocr',      slug:'ocr-pdf',        label:'OCR PDF',        desc:'Make scanned PDFs searchable and selectable.',          icon:'ocr',      cat:'AI',       color:'blue',    accept:'.pdf',       multi:false, engine:'client', batch:true, isNew:true },
   { id:'merge',    slug:'merge-pdf',      label:'Merge PDF',      desc:'Combine multiple PDFs into one.',                       icon:'merge',    cat:'Organize', color:'blue',    accept:'.pdf',       multi:true,  engine:'client' },
-  { id:'split',    slug:'split-pdf',      label:'Split PDF',      desc:'Separate PDF pages into individual files.',             icon:'split',    cat:'Organize', color:'blue',    accept:'.pdf',       multi:false, engine:'client' },
+  { id:'split',    slug:'split-pdf',      label:'Split PDF',      desc:'Separate PDF pages into individual files.',             icon:'split',    cat:'Organize', color:'blue',    accept:'.pdf',       multi:false, engine:'client', batch:true },
   { id:'organize', slug:'organize-pdf',   label:'Organize Pages', desc:'Reorder, delete and rearrange PDF pages.',             icon:'organize', cat:'Organize', color:'blue',    accept:'.pdf',       multi:false, engine:'client' },
   { id:'crop',     slug:'crop-pdf',       label:'Crop PDF',       desc:'Trim PDF page margins and resize the content area.',   icon:'crop',     cat:'Organize', color:'cyan',    accept:'.pdf',       multi:false, engine:'client', batch:true },
   { id:'rotate',   slug:'rotate-pdf',     label:'Rotate PDF',     desc:'Rotate all or specific pages of a PDF.',               icon:'rotate',   cat:'Organize', color:'emerald', accept:'.pdf',       multi:false, engine:'client', batch:true },
   { id:'compress', slug:'compress-pdf',   label:'Compress PDF',   desc:'Shrink images inside your PDF without uploading it.',  icon:'shrink', cat:'Optimize', color:'emerald', accept:'.pdf',       multi:false, engine:'client', batch:true },
   { id:'img2pdf',  slug:'jpg-to-pdf',     label:'Image to PDF',   desc:'Convert JPG, PNG, WebP images to a PDF document.',    icon:'img2pdf',  cat:'Convert',  color:'blue',    accept:'image/*',    multi:true,  engine:'client' },
-  { id:'pdf2jpg',  slug:'pdf-to-jpg',     label:'PDF to JPG',     desc:'Extract every page as a high-quality JPEG image.',    icon:'pdf2jpg',  cat:'Convert',  color:'blue',    accept:'.pdf',       multi:false, engine:'client' },
+  { id:'pdf2jpg',  slug:'pdf-to-jpg',     label:'PDF to JPG',     desc:'Extract every page as a high-quality JPEG image.',    icon:'pdf2jpg',  cat:'Convert',  color:'blue',    accept:'.pdf',       multi:false, engine:'client', batch:true },
   { id:'word2pdf', slug:'word-to-pdf',    label:'Word to PDF',    desc:'Convert DOCX/DOC to PDF preserving formatting.',      icon:'word',     cat:'Convert',  color:'blue',    accept:'.docx,.doc,.odt,.rtf', multi:false, engine:'server' },
   { id:'excel2pdf',slug:'excel-to-pdf',   label:'Excel to PDF',   desc:'Transform Excel spreadsheets into PDF files.',        icon:'excel',    cat:'Convert',  color:'emerald', accept:'.xlsx,.xls', multi:false, engine:'server' },
   { id:'ppt2pdf',  slug:'ppt-to-pdf',     label:'PPT to PDF',     desc:'Convert PowerPoint presentations to PDF.',            icon:'ppt',      cat:'Convert',  color:'cyan',    accept:'.pptx,.ppt', multi:false, engine:'server' },
@@ -428,25 +431,31 @@ const TOOLS = [
   { id:'fillform', slug:'fill-pdf-form',  label:'Fill PDF Form',  desc:'Fill forms in one click from a profile kept on your device.', icon:'form', cat:'AI',     color:'cyan',    accept:'.pdf',       multi:false, engine:'client', isNew:true },
   { id:'redact',   slug:'redact-pdf',     label:'Redact PDF',     desc:'Find and permanently remove emails, phone and ID numbers.', icon:'redact', cat:'AI',     color:'red',     accept:'.pdf',       multi:false, engine:'client', batch:true, isNew:true },
   { id:'compare',  slug:'compare-pdf',    label:'Compare PDF',    desc:'See every text and visual change between two versions.', icon:'compare', cat:'Organize', color:'cyan',  accept:'.pdf',       multi:true,  engine:'client', custom:'compare', isNew:true },
+  { id:'digisign', slug:'digital-signature-pdf', label:'Digital Signature', desc:'Sign with your certificate (.p12/.pfx). Readers can check nothing changed.', icon:'shieldCheck', cat:'Security', color:'green', accept:'.pdf', multi:false, engine:'client', batch:true, isNew:true },
+  { id:'verify', slug:'verify-pdf-signature', label:'Verify Signature', desc:'Check who signed a PDF and whether it changed after signing.', icon:'shieldCheck', cat:'Security', color:'green', accept:'.pdf', multi:false, engine:'client', custom:'verify', isNew:true },
+  { id:'cleanscan', slug:'clean-up-scanned-pdf', label:'Clean Up Scan', desc:'Straighten tilted pages, whiten the background, remove dark edges.', icon:'sparkle', cat:'Optimize', color:'violet', accept:'.pdf', multi:false, engine:'client', batch:true, isNew:true },
+  { id:'bookmarks', slug:'edit-pdf-bookmarks', label:'Edit Bookmarks', desc:'Add, rename and nest bookmarks, or build them from headings.', icon:'bookmark', cat:'Organize', color:'blue', accept:'.pdf', multi:false, engine:'client', isNew:true },
+  { id:'readaloud', slug:'read-pdf-aloud', label:'Read PDF Aloud', desc:'Listen to any PDF with your device\'s own voices.', icon:'speaker', cat:'AI', color:'cyan', accept:'.pdf', multi:false, engine:'client', custom:'readaloud', isNew:true },
+  { id:'bates', slug:'bates-numbering', label:'Bates Numbering', desc:'Number a whole production set, name files by range and get an index.', icon:'numbers', cat:'Organize', color:'blue', accept:'.pdf', multi:true, engine:'client', isNew:true },
   { id:'pagenumbers',slug:'add-page-numbers',label:'Page Numbers', desc:'Add page numbers or Bates numbering to every page.', icon:'numbers',  cat:'Organize', color:'blue',    accept:'.pdf',       multi:false, engine:'client', batch:true, isNew:true },
   { id:'flatten',  slug:'flatten-pdf',    label:'Flatten PDF',    desc:'Lock form answers into the page so they can\'t be changed.', icon:'stamp', cat:'Optimize', color:'emerald', accept:'.pdf',     multi:false, engine:'client', batch:true, isNew:true },
-  { id:'pdf2png',  slug:'pdf-to-png',     label:'PDF to PNG',     desc:'Save every page as a lossless PNG image.',            icon:'pdf2jpg',  cat:'Convert',  color:'blue',    accept:'.pdf',       multi:false, engine:'client', isNew:true },
+  { id:'pdf2png',  slug:'pdf-to-png',     label:'PDF to PNG',     desc:'Save every page as a lossless PNG image.',            icon:'pdf2jpg',  cat:'Convert',  color:'blue',    accept:'.pdf',       multi:false, engine:'client', batch:true, isNew:true },
   { id:'pdfa',     slug:'pdf-to-pdfa',    label:'PDF to PDF/A',   desc:'Convert to PDF/A-2b for long-term archiving.',        icon:'archive',     cat:'Convert',  color:'emerald', accept:'.pdf',       multi:false, engine:'server', isNew:true },
   { id:'html2pdf', slug:'html-to-pdf',    label:'HTML to PDF',    desc:'Convert saved web pages and HTML files to PDF.',      icon:'code',     cat:'Convert',  color:'cyan',    accept:'.html,.htm', multi:false, engine:'server', isNew:true },
-  { id:'extractpages', slug:'extract-pdf-pages', label:'Extract Pages', desc:'Pull out just the pages you need into a new PDF.', icon:'extractPages', cat:'Organize', color:'blue', accept:'.pdf', multi:false, engine:'client', isNew:true },
-  { id:'delete', slug:'delete-pdf-pages', label:'Delete Pages', desc:'Remove unwanted pages from a PDF.', icon:'trash', cat:'Organize', color:'red', accept:'.pdf', multi:false, engine:'client', isNew:true },
+  { id:'extractpages', slug:'extract-pdf-pages', label:'Extract Pages', desc:'Pull out just the pages you need into a new PDF.', icon:'extractPages', cat:'Organize', color:'blue', accept:'.pdf', multi:false, engine:'client', batch:true, isNew:true },
+  { id:'delete', slug:'delete-pdf-pages', label:'Delete Pages', desc:'Remove unwanted pages from a PDF.', icon:'trash', cat:'Organize', color:'red', accept:'.pdf', multi:false, engine:'client', batch:true, isNew:true },
   { id:'removeblank', slug:'remove-blank-pages', label:'Remove Blank Pages', desc:'Find and delete empty pages automatically.', icon:'fileMinus', cat:'Organize', color:'emerald', accept:'.pdf', multi:false, engine:'client', batch:true, isNew:true },
-  { id:'addblank', slug:'add-blank-page-to-pdf', label:'Add Blank Page', desc:'Insert empty pages anywhere in a PDF.', icon:'filePlus', cat:'Organize', color:'blue', accept:'.pdf', multi:false, engine:'client', isNew:true },
+  { id:'addblank', slug:'add-blank-page-to-pdf', label:'Add Blank Page', desc:'Insert empty pages anywhere in a PDF.', icon:'filePlus', cat:'Organize', color:'blue', accept:'.pdf', multi:false, engine:'client', batch:true, isNew:true },
   { id:'reverse', slug:'reverse-pdf', label:'Reverse Pages', desc:'Flip the page order, last page first.', icon:'reverse', cat:'Organize', color:'cyan', accept:'.pdf', multi:false, engine:'client', batch:true, isNew:true },
-  { id:'nup', slug:'n-up-pdf', label:'N-up PDF', desc:'Print 2, 4, 6 or 9 pages on one sheet.', icon:'grid', cat:'Organize', color:'blue', accept:'.pdf', multi:false, engine:'client', isNew:true },
-  { id:'booklet', slug:'pdf-booklet', label:'Make Booklet', desc:'Arrange pages to print, fold and staple a booklet.', icon:'book', cat:'Organize', color:'cyan', accept:'.pdf', multi:false, engine:'client', isNew:true },
+  { id:'nup', slug:'n-up-pdf', label:'N-up PDF', desc:'Print 2, 4, 6 or 9 pages on one sheet.', icon:'grid', cat:'Organize', color:'blue', accept:'.pdf', multi:false, engine:'client', batch:true, isNew:true },
+  { id:'booklet', slug:'pdf-booklet', label:'Make Booklet', desc:'Arrange pages to print, fold and staple a booklet.', icon:'book', cat:'Organize', color:'cyan', accept:'.pdf', multi:false, engine:'client', batch:true, isNew:true },
   { id:'alternate', slug:'alternate-mix-pdf', label:'Alternate & Mix', desc:'Interleave pages from two PDFs, ideal for duplex scans.', icon:'shuffle', cat:'Organize', color:'emerald', accept:'.pdf', multi:true, engine:'client', isNew:true },
   { id:'headerfooter', slug:'add-header-footer-to-pdf', label:'Header & Footer', desc:'Add text, dates and page counts to the top or bottom of every page.', icon:'headerFooter', cat:'Organize', color:'blue', accept:'.pdf', multi:false, engine:'client', batch:true, isNew:true },
   { id:'removeannots', slug:'remove-pdf-annotations', label:'Remove Annotations', desc:'Strip comments, highlights and markups.', icon:'close', cat:'Organize', color:'red', accept:'.pdf', multi:false, engine:'client', batch:true, isNew:true },
   { id:'pdf2text', slug:'pdf-to-text', label:'PDF to Text', desc:'Save all the text in a PDF as a .txt file.', icon:'text', cat:'Convert', color:'blue', accept:'.pdf', multi:false, engine:'client', batch:true, isNew:true },
   { id:'pdf2md', slug:'pdf-to-markdown', label:'PDF to Markdown', desc:'Turn a PDF into clean Markdown with headings and lists.', icon:'markdown', cat:'Convert', color:'cyan', accept:'.pdf', multi:false, engine:'client', batch:true, isNew:true },
-  { id:'extractimages', slug:'extract-images-from-pdf', label:'Extract Images', desc:'Save every picture inside a PDF as PNG.', icon:'img2pdf', cat:'Convert', color:'emerald', accept:'.pdf', multi:false, engine:'client', isNew:true },
-  { id:'pdf2webp', slug:'pdf-to-webp', label:'PDF to WebP', desc:'Save each page as a small, sharp WebP image.', icon:'pdf2jpg', cat:'Convert', color:'blue', accept:'.pdf', multi:false, engine:'client', isNew:true },
+  { id:'extractimages', slug:'extract-images-from-pdf', label:'Extract Images', desc:'Save every picture inside a PDF as PNG.', icon:'img2pdf', cat:'Convert', color:'emerald', accept:'.pdf', multi:false, engine:'client', batch:true, isNew:true },
+  { id:'pdf2webp', slug:'pdf-to-webp', label:'PDF to WebP', desc:'Save each page as a small, sharp WebP image.', icon:'pdf2jpg', cat:'Convert', color:'blue', accept:'.pdf', multi:false, engine:'client', batch:true, isNew:true },
   { id:'png2pdf', slug:'png-to-pdf', label:'PNG to PDF', desc:'Combine PNG images into one PDF.', icon:'img2pdf', cat:'Convert', color:'blue', accept:'.png,image/png', multi:true, engine:'client', isNew:true },
   { id:'webp2pdf', slug:'webp-to-pdf', label:'WebP to PDF', desc:'Convert WebP images to PDF.', icon:'img2pdf', cat:'Convert', color:'cyan', accept:'.webp,image/webp', multi:true, engine:'client', isNew:true },
   { id:'svg2pdf', slug:'svg-to-pdf', label:'SVG to PDF', desc:'Convert SVG drawings and logos to PDF.', icon:'vector', cat:'Convert', color:'emerald', accept:'.svg,image/svg+xml', multi:true, engine:'client', isNew:true },
@@ -1238,6 +1247,10 @@ function ConfigPanel({ tool, config, set, file }) {
   if (tool.id==='repair') return <p className="text-sm" style={{color:'var(--muted)'}}>We'll rebuild the file's structure on your device. If it is badly damaged, we recreate each page from what can still be read.</p>;
   if (tool.id==='edit') return file ? <EditorStudio file={file} config={config} set={set}/> : null;
   if (tool.id==='pagenumbers') return <PageNumbersPanel config={config} set={set}/>;
+  if (tool.id==='bates') return <BatesPanel config={config} set={set}/>;
+  if (tool.id==='digisign') return <DigiSignPanel config={config} set={set}/>;
+  if (tool.id==='cleanscan') return <CleanScanPanel config={config} set={set}/>;
+  if (tool.id==='bookmarks') return file ? <BookmarkPanel file={file} config={config} set={set}/> : null;
   if (tool.id==='redact') return file ? <RedactPanel file={file} config={config} set={set}/> : null;
   if (tool.id==='fillform') return file ? <FormFiller file={file} config={config} set={set}/> : null;
   if (tool.id==='workflow') return <WorkflowBuilder config={config} set={set}/>;
@@ -1340,14 +1353,22 @@ function Workspace({ tool, onBack, preset }) {
         let result;
         if (batch) {
           // Same tool, same settings, every file. Bates numbers carry on across files.
-          const items=[]; let cfg={...config};
+          const items=[], skipped=[]; let cfg={...config};
           for (let i=0;i<files.length;i++) {
             setStatus(`File ${i+1} of ${files.length}: ${files[i].name}`); tick(20+Math.round(75*i/files.length));
-            const r=await runTool(tool.id,[files[i]],cfg,{});
-            if (r.items) items.push(...r.items); else items.push({bytes:r.bytes,name:r.name});
+            let r;
+            // One bad file should not stop the rest; say which ones were skipped.
+            try { r=await runTool(tool.id,[files[i]],cfg,{}); } catch(err) { if (err && (err.status===401||err.status===402)) throw err; skipped.push(`${files[i].name}: ${err.message||err}`); continue; }
+            // Several outputs per file (pages, images): keep names apart in the ZIP.
+            const base=files[i].name.replace(/\.pdf$/i,'');
+            if (r.items) items.push(...r.items.map(it=>({...it,name:it.name.includes(base)?it.name:`${base}_${it.name}`}))); else items.push({bytes:r.bytes,name:r.name});
             if (tool.id==='pagenumbers'&&cfg.bates) cfg={...cfg,start:(parseInt(cfg.start)||1)+(await PDFLib.PDFDocument.load(r.bytes)).getPageCount()};
           }
-          result={items,note:`Processed ${files.length} files on your device.`};
+          // Two files can give the same output name; number the repeats.
+          const seen={}; for (const it of items) { const n=it.name; if (seen[n]) { seen[n]++; it.name=n.replace(/(\.[^.]+)?$/, m=>`_${seen[n]}${m}`); } else seen[n]=1; }
+          if (!items.length) throw new Error(skipped[0] ? skipped[0] : 'Nothing to save.');
+          const note=`Processed ${files.length-skipped.length} of ${files.length} files on your device.`+(skipped.length?` Skipped ${skipped.length}: ${skipped.join('; ')}`:'');
+          result = items.length===1 && items[0].bytes && /\.pdf$/i.test(items[0].name) ? {bytes:items[0].bytes,name:items[0].name,note} : {items,note};
         } else result = await runTool(tool.id, files, config, { tick, setStatus });
         setResultNote(result.note||'');
         if (result.items) setDlItems(toItems(result.items));
@@ -1415,7 +1436,7 @@ function Workspace({ tool, onBack, preset }) {
         )}
 
         {/* Translate, review and extract: results shown in place */}
-        {state==='config' && ['translate','review','extract','crosscheck','bank'].includes(tool.custom) && (
+        {state==='config' && ['translate','review','extract','crosscheck','bank','verify','readaloud'].includes(tool.custom) && (
           <div className="space-y-4">
             <div className="flex items-center gap-3 card p-3">
               <Ic n="file" sz={16} cls="text-blue-400 shrink-0"/>
@@ -1429,6 +1450,8 @@ function Workspace({ tool, onBack, preset }) {
               const key = files.map(f=>f.name+f.size).join('|');
               if (tool.custom==='translate') return <TranslateWorkspace key={key} file={files[0]} initialTo={config.to} onQuota={onQuota} onError={onError}/>;
               if (tool.custom==='review') return <ReviewWorkspace key={key} file={files[0]} onQuota={onQuota} onError={onError}/>;
+              if (tool.custom==='verify') return <VerifyWorkspace key={key} file={files[0]} onError={onError}/>;
+              if (tool.custom==='readaloud') return <ReadAloudWorkspace key={key} file={files[0]} onError={onError}/>;
               if (tool.custom==='bank') return <BankWorkspace key={key} files={files} onQuota={onQuota} onError={onError}/>;
               if (tool.custom==='crosscheck') return <CrossCheckWorkspace key={key} files={files} onQuota={onQuota} onError={onError}/>;
               return <ExtractWorkspace key={key} files={files} onQuota={onQuota} onError={onError}/>;
@@ -1990,9 +2013,84 @@ function Navbar({ onHome, onCategory, onPrivacy, onCommand }) {
 /* ══════════════════════════════════════
    FOOTER
 ══════════════════════════════════════ */
+/* Offline app: shows when the app is offline, offers to install it, and
+   downloads every on-device engine so all on-device tools work with no
+   connection. The service worker (sw.js) does the caching. */
+let _installEvt = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); _installEvt = e; window.dispatchEvent(new Event('lc-installable')); });
+function useOnline() {
+  const [on, setOn] = useState(navigator.onLine);
+  useEffect(() => { const u = () => setOn(navigator.onLine); window.addEventListener('online', u); window.addEventListener('offline', u); return () => { window.removeEventListener('online', u); window.removeEventListener('offline', u); }; }, []);
+  return on;
+}
+function OfflineIndicator() {
+  const online = useOnline();
+  if (online) return null;
+  return (
+    <div role="status" className="fixed left-3 bottom-16 z-40 max-w-[calc(100vw-6rem)] flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold shadow-lg anim-up"
+      style={{background:'var(--bg-elev)',border:'1px solid var(--border-s)',color:'var(--text)'}}>
+      <Ic n="shield" sz={15}/>
+      <span>{tr('offline.now','You are offline. On-device tools still work; server tools and sign-in need a connection.')}</span>
+    </div>
+  );
+}
+function OfflineApp() {
+  const [st, setSt] = useState(null);      // {have,total}
+  const [prog, setProg] = useState(null);  // {done,total,failed}
+  const [msg, setMsg] = useState('');
+  const [canInstall, setCanInstall] = useState(!!_installEvt);
+  const sw = 'serviceWorker' in navigator;
+  useEffect(() => {
+    if (!sw) return;
+    const onMsg = (e) => {
+      const d = e.data || {};
+      if (d.type === 'offline-status') setSt(d);
+      if (d.type === 'offline-progress') setProg(d);
+      if (d.type === 'offline-done') {
+        setProg(null);
+        setMsg(d.failed ? tr('offline.partial','Saved, but {n} files could not be downloaded. Try again when your connection is better.').replace('{n}', d.failed) : '');
+        ask();
+      }
+    };
+    const ask = () => navigator.serviceWorker.ready.then((r) => r.active && r.active.postMessage({ type: 'offline-status' }));
+    navigator.serviceWorker.addEventListener('message', onMsg);
+    ask();
+    const inst = () => setCanInstall(true);
+    window.addEventListener('lc-installable', inst);
+    return () => { navigator.serviceWorker.removeEventListener('message', onMsg); window.removeEventListener('lc-installable', inst); };
+  }, []);
+  if (!sw) return null;
+  const prepare = () => { setMsg(''); setProg({ done: 0, total: st ? st.total : 0, failed: 0 }); navigator.serviceWorker.ready.then((r) => r.active.postMessage({ type: 'prepare-offline' })); };
+  const install = async () => { if (!_installEvt) return; _installEvt.prompt(); try { await _installEvt.userChoice; } catch {} _installEvt = null; setCanInstall(false); };
+  const ready = st && st.total && st.have >= st.total;
+  const pct = prog && prog.total ? Math.round(prog.done * 100 / prog.total) : 0;
+  return (
+    <section aria-labelledby="offline-h" data-testid="offline-app" className="max-w-7xl mx-auto px-4 pt-6">
+      <div className="rounded-2xl p-4 flex flex-col md:flex-row md:items-center gap-3" style={{background:'var(--bg-card)',border:'1px solid var(--border)'}}>
+        <div className="flex-1 min-w-0">
+          <h2 id="offline-h" className="text-sm font-semibold" style={{color:'var(--text)'}}>{tr('offline.title','Use it offline')}</h2>
+          <p className="text-xs mt-1" style={{color:'var(--muted)'}}>
+            {ready ? tr('offline.isReady','This device has everything it needs: on-device tools work with no connection.')
+                   : tr('offline.desc','Download the app and its engines once (about 20 MB). After that, on-device tools work with no connection. The AI model downloads separately when you first use it.')}
+          </p>
+          {prog && <div className="mt-2" role="progressbar" aria-label={tr('offline.progress','Download progress')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
+            <div className="h-1.5 rounded-full overflow-hidden" style={{background:'var(--border-s)'}}><div className="h-full" style={{width:pct+'%',background:'var(--c-green)'}}/></div>
+            <p className="text-xs mt-1" style={{color:'var(--subtle)'}}>{prog.done} / {prog.total}</p>
+          </div>}
+          {msg && <p role="status" className="text-xs mt-2" style={{color:'var(--ok-text)'}}>{msg}</p>}
+        </div>
+        <div className="flex gap-2 flex-wrap">
+          {!ready && <button type="button" onClick={prepare} disabled={!!prog} className="h-9 px-3 rounded-xl text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-60">{prog ? tr('offline.working','Downloading…') : tr('offline.make','Make available offline')}</button>}
+          {canInstall && <button type="button" onClick={install} className="h-9 px-3 rounded-xl text-xs font-semibold" style={{background:'var(--bg-input)',border:'1px solid var(--border-s)',color:'var(--text)'}}>{tr('offline.install','Install app')}</button>}
+        </div>
+      </div>
+    </section>
+  );
+}
 function Footer({ onTool, onPrivacy, onTrust }) {
   return (
     <footer style={{borderTop:'1px solid var(--border)'}}>
+      <OfflineApp/>
       <FamilyLinks/>
       <div className="max-w-7xl mx-auto px-4 pt-6 pb-24 flex flex-col md:flex-row items-center justify-between gap-6">
         <div className="flex items-center gap-2.5">
@@ -2103,6 +2201,7 @@ function App() {
           </main>
           <Footer onTool={openTool} onPrivacy={openPrivacy} onTrust={openTrust}/>
           <StrictIndicator/>
+          <OfflineIndicator/>
           {palette && <CommandPalette onRun={runCommand} onClose={() => setPalette(false)}/>}
           <ChatWidget/>
         </div>
