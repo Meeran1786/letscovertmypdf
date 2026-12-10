@@ -182,7 +182,9 @@ async function verifyPdf(bytes) {
     try {
       if (br[0] !== 0 || br[1] <= 0 || br[2] <= br[1] || br[2] + br[3] > bytes.length) throw new Error('The signature byte range is broken.');
       const hex = s.slice(br[1], br[2]).replace(/[<>\s]/g, '');
-      const der = unbin(hex.replace(/(00)+$/, '').match(/../g).map(h => String.fromCharCode(parseInt(h, 16))).join(''));
+      // Keep the zero padding: the DER says its own length, and its last real
+      // byte can itself be 00 (stripping it broke about 1 in 256 signatures).
+      const der = unbin((hex.length % 2 ? hex + '0' : hex).match(/../g).map(h => String.fromCharCode(parseInt(h, 16))).join(''));
       const asn = A.fromDer(bin(der), { strict: false, parseAllBytes: false });
       const msg = forge.pkcs7.messageFromAsn1(asn);
       const rc = msg.rawCapture;
@@ -280,8 +282,8 @@ function DigiSignPanel({ config, set }) {
           <div className="space-y-2 pt-1">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <input className="inp" placeholder="Your full name" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} aria-label="Name on certificate"/>
-              <input className="inp" placeholder="Email (optional)" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })}/>
-              <input className="inp" placeholder="Organisation (optional)" value={form.org} onChange={e => setForm({ ...form, org: e.target.value })}/>
+              <input className="inp" placeholder="Email (optional)" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} aria-label="Email on certificate"/>
+              <input className="inp" placeholder="Organisation (optional)" value={form.org} onChange={e => setForm({ ...form, org: e.target.value })} aria-label="Organisation on certificate"/>
               <input className="inp" type="password" autoComplete="new-password" placeholder="New certificate password" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} aria-label="New certificate password"/>
             </div>
             <button disabled={busy} onClick={create} className="px-3 py-2 rounded-lg text-xs font-semibold disabled:opacity-50" style={{background:'var(--bg-card, var(--bg))',border:'1px solid var(--border-s)',color:'var(--text)'}}>Create and download certificate</button>

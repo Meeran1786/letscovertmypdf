@@ -348,7 +348,7 @@ app.use(helmet({
       // way; document text never leaves the browser.
       // The CDN hosts are also listed so the service worker can cache the app
       // shell for offline use.
-      connectSrc: ["'self'",'https://accounts.google.com','cdnjs.cloudflare.com','unpkg.com','cdn.tailwindcss.com','fonts.googleapis.com','fonts.gstatic.com',
+      connectSrc: ["'self'",'blob:','https://accounts.google.com','cdnjs.cloudflare.com','unpkg.com','cdn.tailwindcss.com','fonts.googleapis.com','fonts.gstatic.com',
         'https://login.microsoftonline.com','https://huggingface.co','https://*.huggingface.co','https://*.hf.co','https://raw.githubusercontent.com',
         // Cloud import downloads the picked file directly into the browser.
         'https://www.googleapis.com','https://*.dropboxusercontent.com',
@@ -493,6 +493,18 @@ app.get('/admin', (req, res) => {
 });
 
 // The service worker must never be cached long, or app updates get stuck.
+/* What the offline app needs (the service worker caches these on request). */
+app.get('/offline-manifest.json', (req, res) => {
+  const core = fs.readdirSync(path.join(__dirname, 'node_modules', 'tesseract.js-core')).filter(f => /lstm\.wasm\.js$/.test(f));
+  res.set('Cache-Control', 'no-cache').json({
+    shell: ['/', '/js/strict.js', '/js/engine.js', '/js/audiences.js', ...['tools', 'r2', 'r3', 'r4', 'ads', 'r5', 'r6'].map(n => `/js/${n}.jsx.js`), '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/howto.json'],
+    libs: ['https://unpkg.com/react@18.3.1/umd/react.production.min.js', 'https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js', 'https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js',
+      'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js',
+      'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js', 'https://cdn.tailwindcss.com'],
+    engines: ['/vendor/qpdf/qpdf.js', '/vendor/qpdf/qpdf.wasm', '/vendor/tesseract/tesseract.min.js', '/vendor/tesseract/worker.min.js',
+      ...core.map(f => `/vendor/tesseract-core/${f}`), '/vendor/tessdata/eng.traineddata.gz', '/vendor/forge/forge.min.js'],
+  });
+});
 app.get('/sw.js', (req, res, next) => { res.set('Cache-Control', 'no-cache'); next(); });
 app.use(express.static(path.join(__dirname, 'public')));
 
