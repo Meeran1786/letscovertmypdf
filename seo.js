@@ -730,7 +730,7 @@ function setHead(html, { title, desc, url }) {
 
 const HOME_FAQ = [
   ['What is LetsConvertPDF?', 'LetsConvertPDF (also written Lets Convert PDF) is a set of private PDF tools and on-device AI that run in your web browser. Most tools process files on your own device, so your documents are never uploaded.'],
-  ['Is LetsConvertPDF free?', 'Yes, to start. Sign in with Google and a free account gets 1,000 credits every month. Basic tools cost 10 credits a use and AI or OCR tools 25. Pro and Business plans are on the pricing page. There are no watermarks.'],
+  ['Is LetsConvertPDF free?', 'Yes. Every tool that runs on your device, including the AI tools, is free with no sign-up and no watermarks. Conversions on our server (Word, Excel, PowerPoint, PDF/A, HTML) and batches of more than 10 files need a free account, which gets 1,000 credits every month. Pro and Business plans are on the pricing page.'],
   ['Are my files uploaded?', 'Most tools, including all AI features, run inside your browser and never upload your file. Word, Excel, PowerPoint, PDF/A and HTML conversions use our server, and those files are deleted within 60 seconds.'],
   ['Does it work on a phone?', 'Yes. It works in any modern browser on phones, tablets and computers, and can be installed as an app.'],
 ];
@@ -840,7 +840,7 @@ function llmsTxt() {
   const local = Object.entries(PAGES).filter(([, p]) => p.local), server = Object.entries(PAGES).filter(([, p]) => !p.local);
   return `# LetsConvertPDF
 
-> Private PDF tools that run in your web browser. Most tools, including all AI features (chat with a PDF, summaries, translation, contract review), process files on the user's own device, so the files are never uploaded. Sign-in is with Google only, so every user is verified; free accounts get 1,000 credits every month (resetting on the 1st), basic tools cost 10 credits a use and AI or OCR tools 25; Pro has 10,000 credits a month and Business is unlimited (see /pricing). There are no watermarks.
+> Private PDF tools that run in your web browser. Most tools, including all AI features (chat with a PDF, summaries, translation, contract review), process files on the user's own device, so the files are never uploaded. On-device tools are free with no sign-up. Server conversions and batches of more than 10 files need a free account (Google, Microsoft or a work-email link), which gets 1,000 credits every month; Pro has 10,000 credits a month and Business is unlimited (see /pricing). There are no watermarks. A Strict Offline Mode blocks every upload.
 
 - Private by design: ${PRIVACY_PAGE.intro}
 - Works on phones, tablets and computers in any modern browser, and can be installed as an app.
@@ -873,6 +873,6 @@ ${AUDIENCES.map(a => `- [${a.h1}](${SITE}/${a.slug}): ${a.desc}`).join('\n')}
 `;
 }
 
-const robots = () => `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\n\nSitemap: ${SITE}/sitemap.xml\n`;
+const robots = () => `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\nDisallow: /auth/\n\nSitemap: ${SITE}/sitemap.xml\n`;
 
 module.exports = { PAGES, SITE, AUDIENCES, TRUST, howto, renderPage, renderHome, sitemap, sitemapUrls, robots, llmsTxt };

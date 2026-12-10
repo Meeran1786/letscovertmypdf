@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="msvalidate.01" content="5CB2CF82B0007B5F78B0239AB2708D13" />
   <title>LetsConvertPDF — Private PDF Tools That Run on Your Device</title>
-  <meta name="description" content="Free PDF tools that run on your device: merge, split, compress, sign, OCR, chat with PDF and AI summaries. Your files never leave your browser. Start free with 1,000 credits." />
+  <meta name="description" content="Free PDF tools that run on your device: merge, split, compress, sign, OCR, chat with PDF and AI summaries. Your files never leave your browser. Free, no sign-up needed." />
   <meta name="keywords" content="PDF tools, merge PDF, split PDF, compress PDF, convert PDF, Word to PDF, Excel to PDF, PDF to Word, online PDF editor" />
   <meta name="author" content="Maqsusi Digital Industries Software" />
   <meta name="robots" content="index, follow" />
@@ -515,6 +515,100 @@ function waitForGis(timeoutMs = 8000) {
    AUTH MODAL: Google Sign-In only. Google verifies the email, so there are
    no passwords or emailed codes to manage.
 ══════════════════════════════════════ */
+/* Microsoft sign-in: authorization code flow with PKCE, done in the browser
+   (the app is registered as a single-page app, so there is no client secret).
+   Microsoft sends the visitor back to /auth/microsoft, where AuthReturn swaps
+   the code for an ID token and our server verifies it. */
+const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const randomStr = n => b64url(crypto.getRandomValues(new Uint8Array(n)));
+const MS_AUTH = 'https://login.microsoftonline.com/common/oauth2/v2.0';
+async function startMicrosoftSignIn(clientId) {
+  const verifier = randomStr(48), state = randomStr(16), nonce = randomStr(16);
+  const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+  sessionStorage.setItem('lcpdf-ms', JSON.stringify({ verifier, state, nonce, clientId, back: location.pathname + location.search }));
+  const q = new URLSearchParams({ client_id: clientId, response_type: 'code', redirect_uri: `${location.origin}/auth/microsoft`, response_mode: 'query',
+    scope: 'openid profile email', state, nonce, code_challenge: challenge, code_challenge_method: 'S256', prompt: 'select_account' });
+  location.assign(`${MS_AUTH}/authorize?${q}`);
+}
+
+/* "Email me a link". The link signs the person in once, within 15 minutes. */
+function EmailLinkForm({ onError }) {
+  const [email, setEmail] = useState('');
+  const [state, setState] = useState('idle'); // idle | sending | sent
+  const submit = async e => {
+    e.preventDefault(); onError(''); setState('sending');
+    try {
+      const r = await fetch('/api/auth/email/start', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ email, back: location.pathname + location.search }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || 'Could not send the link.');
+      setState('sent');
+    } catch (err) { onError(err.message); setState('idle'); }
+  };
+  if (state === 'sent') return (
+    <div className="mt-4 rounded-xl p-3 text-sm" role="status" style={{background:'rgba(16,185,129,0.1)',border:'1px solid rgba(16,185,129,0.35)',color:'var(--text)'}}>
+      {tr('auth.sent','Check your inbox at')} <strong>{email}</strong>. {tr('auth.sent2','Open the link in the email on this device to sign in. It expires in 15 minutes.')}
+    </div>
+  );
+  return (
+    <form onSubmit={submit} className="mt-4">
+      <div className="flex items-center gap-3 my-3 text-xs" style={{color:'var(--subtle)'}}><span className="flex-1 h-px" style={{background:'var(--border)'}}/>{tr('auth.or','or')}<span className="flex-1 h-px" style={{background:'var(--border)'}}/></div>
+      <label htmlFor="auth-email" className="block text-xs font-medium mb-1" style={{color:'var(--muted)'}}>{tr('auth.workEmail','Work email')}</label>
+      <div className="flex gap-2">
+        <input id="auth-email" type="email" required autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@company.com" className="inp flex-1"/>
+        <button type="submit" disabled={state === 'sending'} className="px-4 rounded-xl text-sm font-semibold text-white disabled:opacity-60" style={{background:'#2563EB'}}>
+          {state === 'sending' ? tr('auth.sending','Sending…') : tr('auth.send','Email me a link')}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/* /auth/microsoft and /auth/email: finish signing in, then go back to where the visitor was. */
+function AuthReturn({ kind, onDone }) {
+  const { login } = useAuth();
+  const [error, setError] = useState('');
+  useEffect(() => {
+    (async () => {
+      let r, back = '/';
+      if (kind === 'microsoft') {
+        const saved = JSON.parse(sessionStorage.getItem('lcpdf-ms') || 'null');
+        sessionStorage.removeItem('lcpdf-ms');
+        const q = new URLSearchParams(location.search);
+        if (q.get('error')) throw new Error(q.get('error_description') || 'Microsoft sign-in was cancelled.');
+        if (!saved || !q.get('code') || q.get('state') !== saved.state) throw new Error('This sign-in link is out of date. Please try again.');
+        back = saved.back || '/';
+        const t = await fetch(`${MS_AUTH}/token`, { method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'},
+          body: new URLSearchParams({ client_id: saved.clientId, grant_type: 'authorization_code', code: q.get('code'), redirect_uri: `${location.origin}/auth/microsoft`, code_verifier: saved.verifier, scope: 'openid profile email' }) });
+        const tj = await t.json();
+        if (!t.ok || !tj.id_token) throw new Error(tj.error_description?.split('\n')[0] || 'Microsoft did not complete the sign-in.');
+        const claims = JSON.parse(atob(tj.id_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));
+        if (claims.nonce !== saved.nonce) throw new Error('This sign-in could not be verified. Please try again.');
+        r = await fetch('/api/auth/microsoft', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ idToken: tj.id_token }) });
+      } else {
+        const token = new URLSearchParams(location.hash.slice(1)).get('t');
+        history.replaceState(null, '', location.pathname); // keep the one-time token out of history
+        if (!token) throw new Error('This sign-in link is incomplete. Copy the whole link from the email.');
+        r = await fetch('/api/auth/email/verify', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ token }) });
+      }
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || 'Sign-in failed. Please try again.');
+      login(d.token, d.user);
+      onDone(d.back || back);
+    })().catch(e => setError(e.message));
+  }, []);
+  return (
+    <div className="min-h-screen pt-28 px-4">
+      <div className="card max-w-md mx-auto p-8 text-center space-y-4">
+        {error ? <>
+          <h1 className="text-lg font-bold" style={{color:'var(--text)'}}>{tr('auth.failed','Sign-in didn\'t work')}</h1>
+          <p className="text-sm" role="alert" style={{color:'var(--c-red)'}}>{error}</p>
+          <button onClick={() => onDone('/')} className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white" style={{background:'#2563EB'}}>{tr('auth.home','Back to LetsConvertPDF')}</button>
+        </> : <p className="text-sm" style={{color:'var(--muted)'}} role="status">{tr('auth.signing','Signing you in…')}</p>}
+      </div>
+    </div>
+  );
+}
+
 function AuthModal({ intro, onClose }) {
   const { login } = useAuth();
   const [error, setError] = useState('');
@@ -569,7 +663,7 @@ function AuthModal({ intro, onClose }) {
         </div>
 
         <h2 id="auth-title" className="text-xl font-bold mb-1" style={{color:'var(--text)'}}>{tr('auth.title','Sign in to continue')}</h2>
-        <p className="text-sm mb-5" style={{color:'var(--muted)'}}>{tr('auth.sub','We use your Google account so every user is verified. We never see your Google password, and your files still stay on your device.')}</p>
+        <p className="text-sm mb-5" style={{color:'var(--muted)'}}>{tr('auth.sub2','Sign in with Google, Microsoft (including work accounts) or a link sent to your work email. We never see a password, and your files still stay on your device.')}</p>
 
         {intro && (
           <div className="mb-5 text-sm rounded-xl p-3 flex items-start gap-2" style={{background:'rgba(37,99,235,0.08)',border:'1px solid rgba(37,99,235,0.25)',color:'var(--text)'}}>
@@ -591,14 +685,23 @@ function AuthModal({ intro, onClose }) {
             Google sign-in couldn't load. An ad or tracker blocker may be blocking accounts.google.com. Allow it for this site and try again.
           </p>
         )}
-        {googleConfig && !googleConfig.googleSignInEnabled && (
+        {googleConfig?.microsoftClientId && (
+          <button onClick={() => startMicrosoftSignIn(googleConfig.microsoftClientId).catch(e => setError(e.message))}
+            className="w-full mt-2 h-11 rounded-full flex items-center justify-center gap-2.5 text-sm font-medium transition-colors"
+            style={{background:'#fff',color:'#1f1f1f',border:'1px solid #dadce0'}}>
+            <svg width="18" height="18" viewBox="0 0 21 21" aria-hidden="true"><rect x="1" y="1" width="9" height="9" fill="#f25022"/><rect x="11" y="1" width="9" height="9" fill="#7fba00"/><rect x="1" y="11" width="9" height="9" fill="#00a4ef"/><rect x="11" y="11" width="9" height="9" fill="#ffb900"/></svg>
+            {tr('auth.microsoft','Continue with Microsoft')}
+          </button>
+        )}
+        {googleConfig?.emailSignInEnabled && <EmailLinkForm onError={setError}/>}
+        {googleConfig && !googleConfig.googleSignInEnabled && !googleConfig.microsoftClientId && !googleConfig.emailSignInEnabled && (
           <p className="mb-2 text-xs text-center rounded-xl p-3" style={{background:'var(--bg-input)',color:'var(--muted)'}}>
             Sign-in isn't set up on this server yet.
           </p>
         )}
 
         <p className="text-center text-xs mt-4" style={{color:'var(--subtle)'}}>
-          Had an email and password account? Sign in with Google using the same email and you'll get the same account back.
+          {tr('auth.same','Use the same email each time and you keep the same account, credits and plan, whichever way you sign in.')}
         </p>
       </div>
     </div>
@@ -607,9 +710,9 @@ function AuthModal({ intro, onClose }) {
 
 /* ══════════════════════════════════════
    CREDITS
-   Every tool needs a Google sign-in and each use costs credits. For tools
-   that run on the device only the tool id and the number of files are sent
-   to pay for the use; the files themselves never leave the browser. Server
+   On-device tools are free and need no sign-in. Credits pay for server
+   conversions and for on-device batches over FREE_BATCH files; for those only
+   the tool id and the number of files are sent, never the files. Server
    tools are charged by the server after a successful conversion.
 ══════════════════════════════════════ */
 const announceCredits = balance => {
@@ -633,6 +736,11 @@ async function consumeUsage(toolId, token, units = 1, maxBytes = 0) {
   announceCredits(d.balance);
   return d;
 }
+/* What needs an account. On-device tools run on the visitor's own computer,
+   so they are free and need no sign-in. Only these use credits: conversions on
+   our server, Pro tools, and on-device batches of more than FREE_BATCH files. */
+const FREE_BATCH = 10;
+const needsAccount = (tool, n = 1) => tool.engine === 'server' || !!tool.pro || n > FREE_BATCH;
 const fmtReset = d => d ? new Date(d + 'T00:00:00Z').toLocaleDateString(undefined, { day:'numeric', month:'short', timeZone:'UTC' }) : '';
 const goPricing = () => { const p = `${LP}/pricing`; if (location.pathname !== p) { history.pushState(null, '', p); window.dispatchEvent(new PopStateEvent('popstate')); window.scrollTo(0, 0); } };
 
@@ -688,12 +796,12 @@ function SignInGate({ tool, onSignIn, pending = 0 }) {
       <div className="w-14 h-14 mx-auto rounded-2xl flex items-center justify-center" style={{background:'rgba(37,99,235,0.1)',border:'1px solid rgba(37,99,235,0.3)'}}>
         <Ic n="lock" sz={24} cls="text-blue-400"/>
       </div>
-      <h2 className="text-lg font-bold" style={{color:'var(--text)'}}>{tr('gate.title','Sign in to use this tool')}</h2>
+      <h2 className="text-lg font-bold" style={{color:'var(--text)'}}>{tr('gate.title2','Sign in to use this conversion')}</h2>
       <p className="text-sm max-w-md mx-auto" style={{color:'var(--muted)'}}>
-        {tr('gate.sub','Free accounts get 1,000 credits every month. Most tools cost 10 credits a use, AI and OCR tools 25. Your files are still processed on your own device.')}
+        {tr('gate.sub2','This tool converts your file on our server, so it needs a free account. Free accounts get 1,000 credits a month. Every on-device tool stays free with no sign-in.')}
       </p>
       {pending > 0 && <p className="text-sm font-medium" style={{color:'var(--c-green)'}}>{pending === 1 ? 'Your file is ready.' : `Your ${pending} files are ready.`} It opens here as soon as you sign in. It stays on your device.</p>}
-      <button onClick={onSignIn} className="px-6 py-3 rounded-xl font-bold text-white text-sm" style={{background:'#2563EB'}}>{tr('nav.signin','Sign in with Google')}</button>
+      <button onClick={onSignIn} className="px-6 py-3 rounded-xl font-bold text-white text-sm" style={{background:'#2563EB'}}>{tr('nav.signin2','Sign in')}</button>
     </div>
   );
 }
@@ -770,7 +878,7 @@ function ProfilePicker({ onDone }) {
     <div className="anim-fade overlay" role="dialog" aria-modal="true" aria-labelledby="profile-title">
       <div className="card-solid anim-up w-full max-w-md relative p-6 sm:p-8">
         <h2 id="profile-title" className="text-xl font-bold mb-1" style={{color:'var(--text)'}}>Welcome! Which describes you?</h2>
-        <p className="text-sm mb-5" style={{color:'var(--muted)'}}>Your free plan has 1,000 credits every month. Most tools cost 10 a use, AI and OCR tools 25.</p>
+        <p className="text-sm mb-5" style={{color:'var(--muted)'}}>Your free plan has 1,000 credits every month for server conversions and big batches. Tools that run on your device are always free.</p>
         <div className="space-y-2 mb-4" role="radiogroup">
           {opts.map(([v, label, sub]) => (
             <button key={v} type="button" role="radio" aria-checked={type===v} onClick={() => setType(v)}
@@ -1032,8 +1140,8 @@ function DropZone({ tool, onFiles, disabled }) {
           {(ICONS[tool.icon]||ICONS.file).split('M').filter(Boolean).map((s,i)=><path key={i} d={'M'+s}/>)}
         </svg>
       </div>
-      <p className="font-semibold text-lg mb-2" style={{color:'var(--text)'}}>{disabled ? 'Daily limit reached' : tool.id==='compare' ? tr('ws.dropCompare','Drop the old and new versions here') : (tool.multi||tool.batch ? tr('ws.dropN','Drop files here') : tr('ws.drop1','Drop file here'))}</p>
-      <p className="text-sm mb-6" style={{color:'var(--muted)'}}>{disabled ? 'Come back tomorrow' : `${tr('ws.browse','or click to browse')} · ${tool.accept.toUpperCase().replace(/\./g,'').replace(/,/g,', ')}`}</p>
+      <p className="font-semibold text-lg mb-2" style={{color:'var(--text)'}}>{disabled ? tr('ws.noCredits','Not enough credits') : tool.id==='compare' ? tr('ws.dropCompare','Drop the old and new versions here') : (tool.multi||tool.batch ? tr('ws.dropN','Drop files here') : tr('ws.drop1','Drop file here'))}</p>
+      <p className="text-sm mb-6" style={{color:'var(--muted)'}}>{disabled ? tr('ws.noCreditsSub','See Plans for more credits') : `${tr('ws.browse','or click to browse')} · ${tool.accept.toUpperCase().replace(/\./g,'').replace(/,/g,', ')}`}</p>
       {!disabled && (
         <button className="px-8 py-2.5 rounded-xl font-semibold text-sm text-white flex items-center gap-2 mx-auto" style={{background:'#2563EB'}}>
           <Ic n="upload" sz={15}/> {tool.multi||tool.batch ? tr('ws.selectN','Select Files') : tr('ws.select1','Select File')}
@@ -1158,6 +1266,7 @@ function Workspace({ tool, onBack, preset }) {
   const col = C[tool.color]||C.blue;
   const strict = useStrict();
   const strictOff = offInStrict(tool, strict);
+  const serverTool = needsAccount(tool, 1);
   // Files dropped on the home page wait here until the tool can take them.
   const [handed] = useState(() => takeHandOff(tool.id));
   const pendingRef = useRef(handed);
@@ -1166,13 +1275,13 @@ function Workspace({ tool, onBack, preset }) {
     fetchUsageStatus(tool.id, token).then(setUsageStatus).catch(() => setUsageStatus(null));
   }, [tool.id, token]);
 
-  useEffect(() => { refreshUsage(); }, [refreshUsage]);
+  useEffect(() => { if (serverTool) refreshUsage(); }, [refreshUsage, serverTool]);
 
   const accepts = f => tool.accept.split(',').some(a => a.endsWith('/*') ? f.type.startsWith(a.slice(0,-1)) : f.name.toLowerCase().endsWith(a.trim()));
   const handleFiles = picked => {
     const ok = picked.filter(Boolean).filter(accepts);
     if (!ok.length) { setError(`Please choose a ${tool.accept.toUpperCase().replace(/\./g,'').replace(/,/g,' / ')} file.`); return; }
-    const maxMB = usageStatus?.maxFileMB;
+    const maxMB = serverTool ? usageStatus?.maxFileMB : 0; // on-device tools have no size limit
     const tooBig = maxMB > 0 && ok.find(f => f.size > maxMB * 1048576);
     if (tooBig) { setError(`${tooBig.name} is ${fmtSz(tooBig.size)}. Your plan allows files up to ${maxMB} MB. Upgrade for bigger files on the Plans page.`); return; }
     setFiles(ok); setState('config');
@@ -1180,10 +1289,10 @@ function Workspace({ tool, onBack, preset }) {
   };
   useEffect(() => {
     const f = pendingRef.current;
-    if (!f || !isAuthenticated || strictOff) return;
+    if (!f || (serverTool && !isAuthenticated) || strictOff) return;
     pendingRef.current = null;
     handleFiles(tool.multi || tool.batch ? f : [f[0]]);
-  }, [isAuthenticated, strictOff]);
+  }, [isAuthenticated, strictOff, serverTool]);
   const removeFile  = i => setFiles(f=>{const n=f.filter((_,idx)=>idx!==i); if(!n.length) setState('drop'); return n;});
   const moveFile    = (i,dir) => setFiles(f=>{const n=[...f];const j=i+dir;if(j<0||j>=n.length)return f;[n[i],n[j]]=[n[j],n[i]];return n;});
   const fmtSz = b => b>1048576?`${(b/1048576).toFixed(2)} MB`:`${(b/1024).toFixed(1)} KB`;
@@ -1217,7 +1326,11 @@ function Workspace({ tool, onBack, preset }) {
         if (tool.id==='sign' && !config.sigData) throw new Error('Add your signature first.');
         if (tool.id==='protect' && config.password!==config.confirmPw) throw new Error('Passwords do not match.');
         if (tool.id==='merge' && files.length<2) throw new Error('Add at least two PDFs to merge.');
-        await consumeUsage(tool.id, token, tool.batch && files.length > 1 ? files.length : 1, largest(files));
+        // Free and anonymous on the device; only big batches use an account and credits.
+        if (files.length > FREE_BATCH) {
+          if (!token) { setState('config'); openAuth('login', tr('gate.batch','Batches of more than 10 files need a free account. Up to 10 files at a time need no sign-in.')); return; }
+          await consumeUsage(tool.id, token, tool.batch ? files.length : 1, largest(files));
+        }
         setStatus(tr('ws.processing','Processing on your device…'));tick(20);
         const batch = tool.batch && files.length > 1;
         let result;
@@ -1245,7 +1358,14 @@ function Workspace({ tool, onBack, preset }) {
     }
   };
 
-  const quotaExhausted = !!usageStatus && usageStatus.balance < usageStatus.cost;
+  const quotaExhausted = serverTool && !!usageStatus && usageStatus.balance < usageStatus.cost;
+  // AI and other in-place workspaces call this before they start.
+  const chargeIfNeeded = async () => {
+    if (!needsAccount(tool, files.length)) return;
+    if (!token) { openAuth('login', tr('gate.batch','Batches of more than 10 files need a free account. Up to 10 files at a time need no sign-in.')); throw Object.assign(new Error('Sign in to continue.'), { status: 401 }); }
+    try { await consumeUsage(tool.id, token, files.length > FREE_BATCH ? files.length : 1, largest(files)); refreshUsage(); }
+    catch (e) { if (e.status === 402) { setShowUpgrade(true); refreshUsage(); } if (e.status === 401) openAuth('login'); throw e; }
+  };
 
   return (
     <div className="min-h-screen pt-20 pb-16 px-4">
@@ -1267,13 +1387,13 @@ function Workspace({ tool, onBack, preset }) {
         </div>
 
         <div className="mb-4"><PrivacyBadge tool={tool}/></div>
-        <UsageBadge status={usageStatus}/>
+        {serverTool ? <UsageBadge status={usageStatus}/> : <p className="text-xs mb-5 -mt-2" style={{color:'var(--muted)'}}>{tr('free.device','Free, no sign-in needed. Runs on your own device.')}</p>}
 
         {/* Drop */}
         {state==='drop' && error && <div className="rounded-xl p-3 mb-4 text-sm" style={{background:'rgba(239,68,68,0.1)',color:'var(--c-red)',border:'1px solid rgba(239,68,68,0.3)'}}>{error}</div>}
         {state==='drop' && strictOff && <StrictOffNotice tool={tool}/>}
-        {state==='drop' && !strictOff && !isAuthenticated && <SignInGate tool={tool} pending={handed?.length || 0} onSignIn={() => openAuth('login')}/>}
-        {state==='drop' && !strictOff && isAuthenticated && <DropZone tool={tool} onFiles={handleFiles} disabled={quotaExhausted}/>}
+        {state==='drop' && !strictOff && serverTool && !isAuthenticated && <SignInGate tool={tool} pending={handed?.length || 0} onSignIn={() => openAuth('login')}/>}
+        {state==='drop' && !strictOff && (!serverTool || isAuthenticated) && <DropZone tool={tool} onFiles={handleFiles} disabled={quotaExhausted}/>}
 
         {/* AI tools: chat / summarise */}
         {state==='config' && tool.ai && (
@@ -1285,7 +1405,7 @@ function Workspace({ tool, onBack, preset }) {
             </div>
             {error && <div className="rounded-xl p-3 text-sm" style={{background:'rgba(239,68,68,0.1)',color:'var(--c-red)',border:'1px solid rgba(239,68,68,0.3)'}}>{error}</div>}
             <AiWorkspace key={files[0]?.name+files[0]?.size} tool={tool} file={files[0]}
-              onQuota={async()=>{try{await consumeUsage(tool.id,token,1,largest(files));refreshUsage();}catch(e){if(e.status===402){setShowUpgrade(true);refreshUsage();}if(e.status===401)openAuth('login');throw e;}}}
+              onQuota={chargeIfNeeded}
               onError={e=>{if(e&&(e.status===402||e.status===401))return;console.error(e);setError(e.message||'Something went wrong.');}}/>
           </div>
         )}
@@ -1300,7 +1420,7 @@ function Workspace({ tool, onBack, preset }) {
             </div>
             {error && <div className="rounded-xl p-3 text-sm" style={{background:'rgba(239,68,68,0.1)',color:'var(--c-red)',border:'1px solid rgba(239,68,68,0.3)'}}>{error}</div>}
             {(()=>{
-              const onQuota = async()=>{try{await consumeUsage(tool.id,token,1,largest(files));refreshUsage();}catch(e){if(e.status===402){setShowUpgrade(true);refreshUsage();}if(e.status===401)openAuth('login');throw e;}};
+              const onQuota = chargeIfNeeded;
               const onError = e=>{if(e&&(e.status===402||e.status===401))return;console.error(e);setError(e.message||'Something went wrong.');};
               const key = files.map(f=>f.name+f.size).join('|');
               if (tool.custom==='translate') return <TranslateWorkspace key={key} file={files[0]} initialTo={config.to} onQuota={onQuota} onError={onError}/>;
@@ -1319,7 +1439,7 @@ function Workspace({ tool, onBack, preset }) {
                 <button onClick={()=>{setState('drop');setFiles([]);setError('');}} className="text-xs text-blue-400">Start over</button></div>
               {error && <div className="rounded-xl p-3 text-sm" style={{background:'rgba(239,68,68,0.1)',color:'var(--c-red)',border:'1px solid rgba(239,68,68,0.3)'}}>{error}</div>}
               <CompareWorkspace key={files.map(f=>f.name+f.size).join('|')} files={files}
-                onQuota={async()=>{try{await consumeUsage(tool.id,token,1,largest(files));refreshUsage();}catch(e){if(e.status===402){setShowUpgrade(true);refreshUsage();}if(e.status===401)openAuth('login');throw e;}}}
+                onQuota={chargeIfNeeded}
                 onError={e=>{if(e&&(e.status===402||e.status===401))return;setError(e.message||'Something went wrong.');}}/>
             </div>)}
 
@@ -1594,16 +1714,14 @@ function HomePage({ onTool, cat, setCat, onPrivacy, onCommand, onAudience, onTru
               {tr('hero.t1','Private PDF tools')} <span className="gradient-text">{tr('hero.t2','that run on your device')}</span>
             </h1>
             <p className="text-base sm:text-lg max-w-xl mx-auto lg:mx-0 mb-2 sm:mb-7 leading-relaxed" style={{color:'var(--muted)'}}>
-              {tr('hero.sub','Merge, compress, sign, OCR, and chat with your PDFs using AI that runs on your own device. Your documents stay with you. Start free with 1,000 credits a month, no watermarks.')}
+              {tr('hero.sub2','Merge, compress, sign, OCR, and chat with your PDFs using AI that runs on your own device. Your documents stay with you. Free, no sign-up, no watermarks.')}
             </p>
             <div className="hidden sm:flex flex-wrap gap-3 justify-center lg:justify-start mb-7">
-              {isAuthenticated
-                ? <a href="#tools" className="px-5 py-3 rounded-xl font-semibold text-white text-sm shadow-lg" style={{background:'#2563EB'}}>{tr('hero.browse','Browse all tools')}</a>
-                : <button onClick={() => openAuth('login')} className="px-5 py-3 rounded-xl font-semibold text-white text-sm shadow-lg" style={{background:'#2563EB'}}>{tr('hero.start','Start free with Google')}</button>}
+              <a href="#tools" className="px-5 py-3 rounded-xl font-semibold text-white text-sm shadow-lg" style={{background:'#2563EB'}}>{tr('hero.browse','Browse all tools')}</a>
               <button onClick={onPrivacy} className="px-5 py-3 rounded-xl font-semibold text-sm" style={{background:'var(--bg-card)',border:'1px solid var(--border-s)',color:'var(--text)'}}>{tr('hero.how','How we keep files private')}</button>
             </div>
             <div className="hidden sm:flex flex-wrap items-center justify-center lg:justify-start gap-x-5 gap-y-2 text-sm" style={{color:'var(--muted)'}}>
-              {[tr('chip.google','Secure Google sign-in'),tr('chip.device','Files stay on your device'),tr('chip.ai','On-device AI')].map(l=>(
+              {[tr('chip.nosignup','No sign-up needed'),tr('chip.device','Files stay on your device'),tr('chip.ai','On-device AI')].map(l=>(
                 <span key={l} className="inline-flex items-center gap-1.5"><span className="text-emerald-400">✓</span>{l}</span>
               ))}
             </div>
@@ -1652,7 +1770,7 @@ function HomePage({ onTool, cat, setCat, onPrivacy, onCommand, onAudience, onTru
           {[
             {icon:'lock',t:'Your files stay yours',d:'Green-lock tools run inside your browser. Nothing is uploaded, so nothing can leak.'},
             {icon:'sparkle',t:'Private AI',d:'Chat with PDFs and get summaries from an AI model that runs on your device, not in someone\'s cloud.'},
-            {icon:'user',t:'Every user verified',d:'Sign-in is through Google only, so every account is a real, verified person. Built for banks, CAs, accountants and auditors.'},
+            {icon:'user',t:'Verified accounts for teams',d:'Server conversions and business plans use Google, Microsoft or work-email sign-in, so every account is a real, verified person. Built for banks, CAs, accountants and auditors.'},
           ].map(f=>(
             <div key={f.t} className="card p-6 text-center">
               <div className="w-11 h-11 rounded-xl flex items-center justify-center mx-auto mb-4" style={{background:'rgba(37,99,235,0.1)',border:'1px solid rgba(37,99,235,0.3)'}}>
@@ -1854,7 +1972,7 @@ function Navbar({ onHome, onCategory, onPrivacy, onCommand }) {
             </div>
           ) : (
             <div className="flex items-center gap-2">
-              <button onClick={() => openAuth()} className="px-3 sm:px-4 py-2 rounded-lg text-xs font-bold text-white whitespace-nowrap" style={{background:'#2563EB'}}>{tr('nav.signin','Sign in with Google')}</button>
+              <button onClick={() => openAuth()} className="px-3 sm:px-4 py-2 rounded-lg text-xs font-bold text-white whitespace-nowrap" style={{background:'#2563EB'}}>{tr('nav.signin2','Sign in')}</button>
             </div>
           )}
         </div>
@@ -1896,6 +2014,8 @@ function routeFromPath(path) {
   if (slug === 'privacy') return { view:'privacy' };
   if (slug === 'trust') return { view:'trust' };
   if (slug === 'pricing') return { view:'pricing' };
+  if (slug === 'auth/microsoft') return { view:'authReturn', kind:'microsoft' };
+  if (slug === 'auth/email') return { view:'authReturn', kind:'email' };
   const audience = (window.LCP_AUDIENCES || []).find(a => a.slug === slug);
   if (audience) return { view:'audience', audience };
   const tool = TOOLS.find(t => t.slug === slug);
@@ -1964,6 +2084,8 @@ function App() {
                 </>
               : route.view === 'privacy'
                 ? <PrivacyPage onTool={openTool}/>
+              : route.view === 'authReturn'
+                ? <AuthReturn kind={route.kind} onDone={path => { history.replaceState(null, '', path); setRoute(routeFromPath(path)); window.scrollTo(0, 0); }}/>
               : route.view === 'pricing'
                 ? <PricingPage onTrust={openTrust}/>
               : route.view === 'trust'

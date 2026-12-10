@@ -30,6 +30,7 @@ const { execFile } = require('child_process');
 const { v4: uuidv4 } = require('uuid');
 const cron         = require('node-cron');
 const seo          = require('./seo');
+const authx        = require('./auth');
 
 let nodemailer;
 try { nodemailer = require('nodemailer'); } catch { console.warn('[Email] nodemailer not installed — run: npm install nodemailer'); }
@@ -271,15 +272,17 @@ function requireUser(req, res, next) {
   const email = getEmailFromToken(req);
   if (!email || !users[email]) {
     if (req.file) fs.remove(req.file.path).catch(() => {});
-    return res.status(401).json({ error: 'Please sign in with Google to use this tool.', code: 'signin_required' });
+    return res.status(401).json({ error: 'Please sign in to use this conversion.', code: 'signin_required' });
   }
   req.userEmail = email;
   next();
 }
 
 /* ─── Email transporter (nodemailer + Gmail) ─── */
-let transporter = null;
-if (nodemailer && process.env.EMAIL_USER && process.env.EMAIL_APP_PASSWORD) {
+// Resend's HTTPS API when RESEND_API_KEY is set (the droplet can't reach SMTP), else Gmail SMTP.
+let transporter = authx.resendTransport();
+if (transporter) console.log('[Email] Sending through Resend');
+else if (nodemailer && process.env.EMAIL_USER && process.env.EMAIL_APP_PASSWORD) {
   transporter = nodemailer.createTransport({
     service: 'gmail',
     auth: { user: process.env.EMAIL_USER, pass: process.env.EMAIL_APP_PASSWORD },
@@ -337,7 +340,7 @@ app.use(helmet({
       // The CDN hosts are also listed so the service worker can cache the app
       // shell for offline use.
       connectSrc: ["'self'",'https://accounts.google.com','cdnjs.cloudflare.com','unpkg.com','cdn.tailwindcss.com','fonts.googleapis.com','fonts.gstatic.com',
-        'https://huggingface.co','https://*.huggingface.co','https://*.hf.co','https://raw.githubusercontent.com',
+        'https://login.microsoftonline.com','https://huggingface.co','https://*.huggingface.co','https://*.hf.co','https://raw.githubusercontent.com',
         // Cloud import downloads the picked file directly into the browser.
         'https://www.googleapis.com','https://*.dropboxusercontent.com'],
       frameSrc:   ["'self'",'https://accounts.google.com','https://docs.google.com','https://www.dropbox.com'],
@@ -450,6 +453,11 @@ app.get(`/:lang(${LANG_RE})/:slug`, (req, res, next) => {
   const page = seo.renderPage(readIndex(), req.params.slug, req.params.lang);
   if (!page) return next();
   res.type('html').send(precompile.html(page));
+});
+// Sign-in return pages (Microsoft redirect, email link). The app handles them.
+app.get(['/auth/microsoft', '/auth/email'], (req, res) => {
+  res.set('X-Robots-Tag', 'noindex, nofollow').set('Cache-Control', 'no-store');
+  res.type('html').send(precompile.html(readIndex()));
 });
 app.get('/:slug', (req, res, next) => {
   const page = seo.renderPage(readIndex(), req.params.slug);
@@ -647,6 +655,8 @@ app.post('/api/auth/logout', (req, res) => {
 app.get('/api/config', (req, res) => {
   res.json({
     googleSignInEnabled: !!googleClient,
+    microsoftClientId: process.env.MICROSOFT_CLIENT_ID || null,
+    emailSignInEnabled: !!transporter,
     googleClientId: googleClient ? process.env.GOOGLE_CLIENT_ID : null,
     // Optional cloud import. Files go from Drive/Dropbox straight to the browser.
     googlePickerApiKey: googleClient ? (process.env.GOOGLE_PICKER_API_KEY || null) : null,
@@ -681,27 +691,64 @@ app.post('/api/auth/google', async (req, res) => {
   if (!payload?.email) return res.status(400).json({ error: 'Your Google account has no email on file.' });
   if (!payload.email_verified) return res.status(400).json({ error: 'Your Google email address is not verified.' });
 
-  const key = payload.email.toLowerCase();
-  const now = new Date().toISOString();
-  if (!users[key]) {
-    users[key] = {
-      name: payload.name || key.split('@')[0],
-      verified: true,     // Google already verified this email
-      authProvider: 'google',
-      createdAt: now,
-    };
-  }
-  const u = users[key];
-  u.verified = true;
-  u.authProvider = 'google';  // old email + password accounts move over here
-  if (!u.name && payload.name) u.name = payload.name;
-  if (payload.hd) u.googleDomain = payload.hd; // Google Workspace domain, for business licences later
-  u.lastLoginAt = now;
-  if (u.blocked) return res.status(403).json({ error: 'This account has been suspended. Contact support@letsconvertpdf.com.' });
-  saveUsers();
+  signIn(res, payload.email, { name: payload.name, provider: 'google', extra: u => { if (payload.hd) u.googleDomain = payload.hd; } });
+});
 
-  const token = createToken(key);
-  res.json({ token, user: publicUser(key) });
+/** One account per email, whichever way the person signs in (Google,
+ *  Microsoft or an email link), so the same credits and plan follow them. */
+function signIn(res, email, { name, provider, extra, more } = {}) {
+  const key = String(email).trim().toLowerCase();
+  const now = new Date().toISOString();
+  if (!users[key]) users[key] = { name: name || key.split('@')[0], verified: true, authProvider: provider, createdAt: now };
+  const u = users[key];
+  if (u.blocked) return res.status(403).json({ error: 'This account has been suspended. Contact support@letsconvertpdf.com.' });
+  u.verified = true;
+  u.authProvider = provider;            // the last way they signed in
+  u.providers = [...new Set([...(u.providers || []), provider])];
+  if (!u.name && name) u.name = name;
+  if (extra) extra(u);
+  u.lastLoginAt = now;
+  saveUsers();
+  res.json({ token: createToken(key), user: publicUser(key), ...(more || {}) });
+}
+
+/* Microsoft sign-in: the browser did the code flow (PKCE) with Microsoft and
+ * sends us the ID token, which we verify against Microsoft's keys. */
+app.post('/api/auth/microsoft', async (req, res) => {
+  const clientId = process.env.MICROSOFT_CLIENT_ID;
+  if (!clientId) return res.status(501).json({ error: 'Microsoft sign-in is not set up on this server yet.' });
+  try {
+    const ms = await authx.verifyMicrosoftIdToken(req.body?.idToken, clientId);
+    signIn(res, ms.email, { name: ms.name, provider: 'microsoft', extra: u => { if (!ms.consumer) u.microsoftTenant = ms.tenantId; } });
+  } catch (e) {
+    console.warn('[Microsoft Sign-In]', e.message);
+    res.status(e.status || 401).json({ error: e.message || 'Microsoft sign-in could not be verified.' });
+  }
+});
+
+/* Email link sign-in. The answer is the same whether or not the email has an
+ * account, so nobody can use it to find out who our users are. */
+app.post('/api/auth/email/start', async (req, res) => {
+  if (!transporter) return res.status(501).json({ error: 'Email sign-in is not set up on this server yet.' });
+  const email = String(req.body?.email || '').trim().toLowerCase().slice(0, 200);
+  if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
+  if (users[email]?.blocked) return res.json({ ok: true });
+  let token;
+  try { token = authx.createEmailLink(email, req.body?.back); } catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
+  const url = `${process.env.PUBLIC_URL || 'https://letsconvertpdf.com'}/auth/email#t=${token}`;
+  try {
+    const m = authx.linkEmail(url);
+    await transporter.sendMail({ from: `"LetsConvertPDF" <${process.env.EMAIL_USER || ''}>`, to: email, subject: m.subject, text: m.text, html: m.html });
+  } catch (e) {
+    console.error('[Email link] send failed:', e.message);
+    return res.status(502).json({ error: 'We could not send the email just now. Please try again in a minute.' });
+  }
+  res.json({ ok: true });
+});
+app.post('/api/auth/email/verify', (req, res) => {
+  const row = authx.useEmailLink(req.body?.token);
+  if (!row) return res.status(400).json({ error: 'This sign-in link has expired or was already used. Ask for a new one.' });
+  signIn(res, row.email, { provider: 'email', more: { back: row.back } });
 });
 
 /* ═══════════════════════════════════════════
@@ -730,7 +777,7 @@ function publicUser(email) {
 
 function requireAdmin(req, res, next) {
   const email = getEmailFromToken(req);
-  if (!email || !users[email]) return res.status(401).json({ error: 'Please sign in with Google.' });
+  if (!email || !users[email]) return res.status(401).json({ error: 'Please sign in.' });
   if (!isAdmin(email)) return res.status(403).json({ error: 'This Google account is not an admin.' });
   req.adminEmail = email;
   next();
@@ -1041,6 +1088,8 @@ app.get('/api/health', (req, res) => {
     // via a plain curl instead of grepping server logs or SSHing in.
     emailConfigured: !!transporter,
     googleSignInConfigured: !!googleClient,
+    microsoftSignInConfigured: !!process.env.MICROSOFT_CLIENT_ID,
+    emailProvider: transporter ? (transporter.resend ? 'resend' : 'smtp') : null,
     engines,
     indexNow: indexNow.status.last, // last ping to Bing/IndexNow: { at, ok, sent | error }
     webmasters: { google: webmasters.status.google.configured, bing: webmasters.status.bing.configured,
@@ -1058,7 +1107,7 @@ function conversionRoute(defaultToolId, job, { acceptBodyToolId = false } = {}) 
     const email = getEmailFromToken(req);
     if (!email || !users[email]) {
       fs.remove(req.file.path).catch(() => {});
-      return res.status(401).json({ error: 'Please sign in with Google to use this tool.', code: 'signin_required' });
+      return res.status(401).json({ error: 'Please sign in to use this conversion.', code: 'signin_required' });
     }
     const big = fileTooBig(email, req.file.size);
     if (big) { fs.remove(req.file.path).catch(() => {}); return res.status(413).json(big); }

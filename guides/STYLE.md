@@ -45,6 +45,11 @@ clearly. The checker (`npm run check:guides`) prints hints for these.
 - Always include `## Questions` with 3–4 `###` questions. They become FAQ data.
 - Keep the tool's name and the words "free" and "your file never leaves your
   device" (for local tools) close together, so a quoted sentence carries them.
+- Pricing facts (since Dec 2026): on-device tools are free with no sign-up.
+  Only server conversions (Word, Excel, PowerPoint, PDF/A, HTML), batches of
+  more than 10 files and paid plans need an account (Google, Microsoft or an
+  email link); free accounts get 1,000 credits a month. Never write "sign in
+  with Google to start".
 
 ## Choosing topics
 - One clear search intent per guide ("how to sign a PDF on iPhone"), not a

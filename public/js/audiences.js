@@ -9,7 +9,7 @@
   const GROUPS = [
     { id: 'everyday',  label: 'Students, individuals & small business', blurb: 'Everyday PDF work without handing your files to a stranger\'s server.' },
     { id: 'regulated', label: 'Legal, accounting & banking', blurb: 'Client files, financial statements and KYC documents that must not leak.' },
-    { id: 'enterprise', label: 'Corporates', blurb: 'PDF tools your security team can approve, with verified sign-in for every user.' },
+    { id: 'enterprise', label: 'Corporates', blurb: 'PDF tools your security team can approve, with verified Google, Microsoft or work-email sign-in for teams.' },
   ];
 
   const AUDIENCES = [
@@ -17,7 +17,7 @@
       slug: 'pdf-tools-for-students', group: 'everyday', label: 'Students', icon: 'user',
       title: 'PDF Tools for Students — Private, On-Device AI for Notes and Papers',
       h1: 'PDF tools for students',
-      desc: 'Summarise readings, chat with lecture notes, make scans searchable and merge assignments. Runs in your browser, so your work stays yours. 1,000 free credits every month.',
+      desc: 'Summarise readings, chat with lecture notes, make scans searchable and merge assignments. Runs in your browser, so your work stays yours. Free, with no sign-up.',
       intro: 'Readings, lecture slides, scanned handouts and assignment submissions: most of student life is PDFs. LetsConvertPDF handles them in your browser, and the AI that summarises and answers questions runs on your own device, so your notes and drafts are never uploaded.',
       needs: [
         ['Study faster', 'Get a summary of a 40-page reading, or ask a PDF a question and jump to the page the answer came from.'],
@@ -26,7 +26,7 @@
       ],
       tools: ['summarize-pdf', 'chat-with-pdf', 'ocr-pdf', 'merge-pdf', 'compress-pdf', 'jpg-to-pdf', 'word-to-pdf', 'translate-pdf'],
       faq: [
-        ['Is there a student plan?', 'Every free account, students included, gets 1,000 credits each month after a Google sign-in. That is about 100 uses of the basic tools.'],
+        ['Is there a student plan?', 'Every tool that runs on your device is free for everyone, with no sign-up. A free account adds 1,000 credits a month for Word, Excel and PowerPoint conversions.'],
         ['Will my essay be uploaded or used to train an AI?', 'No. Summaries and chat run on your own device. Your file never reaches our servers, so it cannot be stored or used for training.'],
       ],
     },
@@ -44,7 +44,7 @@
       tools: ['fill-pdf-form', 'sign-pdf', 'redact-pdf', 'protect-pdf', 'compress-pdf', 'jpg-to-pdf', 'split-pdf', 'remove-pdf-metadata'],
       faq: [
         ['Is it safe to use for my ID or bank statement?', 'Tools with a green "On your device" badge never upload your file. Only the Word, Excel, PowerPoint, PDF/A and HTML converters use our server, and they delete files within 60 seconds.'],
-        ['Do I need to install anything?', 'No. It works in any modern browser on a phone, tablet or computer, after a one-tap Google sign-in.'],
+        ['Do I need to install anything?', 'No. It works in any modern browser on a phone, tablet or computer, and you can install it as an app. No sign-up is needed for on-device tools.'],
       ],
     },
     {
@@ -60,8 +60,8 @@
       ],
       tools: ['pdf-data-to-excel', 'review-contract', 'sign-pdf', 'watermark-pdf', 'compress-pdf', 'pdf-to-word', 'add-header-footer-to-pdf', 'pdf-workflows'],
       faq: [
-        ['Can my whole team use it?', 'Yes. Each person signs in with their own Google account. For unlimited use and team seats, see the Business plan on our Plans page.'],
-        ['Does it work with Google Workspace accounts?', 'Yes. Sign-in is with Google, including Google Workspace accounts on your company domain.'],
+        ['Can my whole team use it?', 'Yes. On-device tools need no account. For server conversions each person signs in with Google, Microsoft or their work email. For unlimited use and team seats, see the Business plan on our Plans page.'],
+        ['Does it work with Google Workspace or Microsoft 365?', 'Yes. You can sign in with Google (including Google Workspace), Microsoft (including Microsoft 365 work accounts) or a link sent to your work email.'],
       ],
     },
     {
@@ -103,7 +103,7 @@
       slug: 'pdf-tools-for-banks', group: 'regulated', label: 'Banks & financial services', icon: 'lock',
       title: 'PDF Tools for Banks and Financial Services — On-Device Processing',
       h1: 'PDF tools for banks and financial services',
-      desc: 'Handle KYC documents, loan files and statements without uploading them. On-device PDF processing, verified Google sign-in and no file retention.',
+      desc: 'Handle KYC documents, loan files and statements without uploading them. On-device PDF processing, Microsoft 365 or Google sign-in, and no file retention.',
       intro: 'Banks, NBFCs, insurers and fintechs handle KYC documents, loan files and customer statements under strict data rules. Most LetsConvertPDF tools never send the file to any server, which removes the biggest risk of online PDF tools: a copy of customer data on someone else\'s machine.',
       needs: [
         ['Keep customer data on the device', 'Merge, split, compress, sign, redact and OCR without the file leaving the employee\'s computer.'],
@@ -120,11 +120,11 @@
       slug: 'pdf-tools-for-enterprise', group: 'enterprise', label: 'Corporates & enterprise', icon: 'protect',
       title: 'Enterprise PDF Tools — Private by Design, Verified Sign-In',
       h1: 'PDF tools for corporates and enterprises',
-      desc: 'Give every employee PDF tools and private on-device AI without sending company files to a third party. Google Workspace sign-in and business licences.',
+      desc: 'Give every employee PDF tools and private on-device AI without sending company files to a third party. Microsoft 365 or Google Workspace sign-in and business licences.',
       intro: 'Employees will use free PDF websites whether IT approves or not, and each one may keep a copy of a confidential file. LetsConvertPDF gives them the same tools, with processing on their own device and a verified Google account behind every use.',
       needs: [
         ['Stop shadow uploads', 'Merging, compressing, signing and AI summaries happen on the employee\'s computer, so files do not leave the company.'],
-        ['One sign-in', 'Users sign in with their Google Workspace account. No new passwords to manage or leak.'],
+        ['One sign-in', 'Users sign in with their Microsoft 365 or Google Workspace account, or a work-email link. No new passwords to manage or leak.'],
         ['Automate routines', 'Save multi-step workflows, such as watermark, redact and protect, and run them on many files at once.'],
       ],
       tools: ['pdf-workflows', 'chat-with-pdf', 'summarize-pdf', 'redact-pdf', 'compare-pdf', 'sign-pdf', 'protect-pdf', 'translate-pdf'],
@@ -139,12 +139,12 @@
     slug: 'trust',
     title: 'Trust & Security — How LetsConvertPDF Protects Your Files',
     h1: 'Trust and security',
-    desc: 'What protects your files on LetsConvertPDF today, which certifications we hold and which are on our roadmap. On-device processing, no file retention, Google-only sign-in.',
+    desc: 'What protects your files on LetsConvertPDF today, which certifications we hold and which are on our roadmap. On-device processing, no file retention, verified sign-in, Strict Offline Mode.',
     intro: 'We would rather tell you exactly what we do than show you badges we have not earned. Here is what protects your files today, and where we are on formal certifications.',
     today: [
       ['lock', 'Most files never leave your device', 'Most of our tools, including every AI feature, run inside your browser. There is no upload, so there is no copy of your file on our servers.'],
       ['clock', 'No file retention', 'Office-format, PDF/A and HTML conversions run on our server over HTTPS, in a separate folder for each job. The upload is deleted as soon as the job ends and the result within 60 seconds.'],
-      ['google', 'Verified sign-in only', 'Every account signs in with Google. We never see or store a password, and every use is tied to a real, verified account.'],
+      ['google', 'Verified sign-in, no passwords', 'Accounts sign in with Google, Microsoft or a one-time email link. We never see or store a password, and every server use is tied to a real, verified account. On-device tools need no account.'],
       ['eye', 'No file contents in our records', 'We record which tool was used, when, how many files and the credits it cost. Never the file, its name or its contents.'],
       ['protect', 'Hardened website', 'HTTPS everywhere, a strict Content Security Policy and other security headers, and rate limits against abuse and brute force.'],
       ['sparkle', 'Private AI', 'The AI model is downloaded once from Hugging Face\'s public library and runs on your device. Your document text is never sent to an AI provider.'],
@@ -152,11 +152,11 @@
     roadmap: [
       ['SOC 2 Type II', 'planned', 'Independent audit of our security controls. Not yet started.'],
       ['ISO/IEC 27001', 'planned', 'Certified information security management system. Not yet started.'],
-      ['GDPR', 'aligned', 'We collect only your Google name and email, credit balance and a usage log without file details. A Data Processing Agreement for business customers is planned.'],
+      ['GDPR', 'aligned', 'On-device tools collect nothing about you. For accounts we keep only the name and email you sign in with, a credit balance and a usage log without file details. A Data Processing Agreement for business customers is planned.'],
       ['India DPDP Act 2023', 'aligned', 'Same data-minimisation approach. A formal compliance review is planned.'],
       ['Independent penetration test', 'planned', 'Third-party security test of the website and server. Summary to be shared with business customers.'],
     ],
-    verify: 'Open your browser\'s developer tools, go to the Network tab and use any tool with a green "On your device" badge. You will see no upload: the only request is a tiny one to pay its credits, carrying the tool name and number of files.',
+    verify: 'Open your browser\'s developer tools, go to the Network tab and use any tool with a green "On your device" badge. You will see no upload and no request carrying your file. Or switch on Strict Offline Mode in the menu bar, which blocks every upload.',
     faq: [
       ['Are you SOC 2 or ISO 27001 certified?', 'Not yet. We will only show those badges once an independent auditor has certified us. Until then, this page lists the controls we do have.'],
       ['Can you fill in our vendor security questionnaire?', 'Yes. Send it through the chat button and we will answer it.'],
@@ -169,24 +169,24 @@
     slug: 'pricing',
     title: 'Plans & Credits — Free, Pro and Business | LetsConvertPDF',
     h1: 'Plans and credits',
-    desc: 'Free: 1,000 credits every month with Google sign-in. Pro: 10,000 credits a month and bigger files. Business: unlimited use, team seats and an audit log for banks, CAs and auditors.',
-    intro: 'Every account signs in with Google and gets 1,000 free credits each month. Most tools cost 10 credits a use, so that is about 100 uses a month. Upgrade when you need more.',
+    desc: 'Free: every on-device tool with no sign-up, plus 1,000 credits a month for server conversions. Pro: 10,000 credits a month and bigger files. Business: unlimited use, team seats and an audit log for banks, CAs and auditors.',
+    intro: 'Every tool that runs on your device is free, with no sign-up and no credits. Credits pay for conversions on our server and for batches of more than 10 files. A free account gets 1,000 credits each month. Upgrade when you need more.',
     plans: [
       { id: 'free', name: 'Free', price: 'Free', tagline: 'For students and occasional use',
-        features: ['1,000 credits every month', 'About 100 uses of basic tools', 'Files up to 25 MB', 'All 60+ tools, including on-device AI', 'Credits reset on the 1st, no rollover'] },
+        features: ['All on-device tools and AI, free with no sign-up', '1,000 credits a month for server conversions', 'Batches of up to 10 files without an account', 'Server files up to 25 MB', 'Credits reset on the 1st, no rollover'] },
       { id: 'pro', name: 'Pro', price: 'Ask us', tagline: 'For freelancers and power users', highlight: true,
         features: ['10,000 credits every month', 'Files up to 200 MB', 'Batch processing and workflows on many files', 'Everything in Free', 'Invoice on request'] },
       { id: 'business', name: 'Business', price: 'Custom', tagline: 'For banks, CAs, accountants and auditors',
-        features: ['Unlimited use for every seat', 'Files up to 500 MB', 'Team seats and company Google domain', 'Usage audit log without file contents', 'Invoice and a named contact'] },
+        features: ['Unlimited use for every seat', 'Files up to 500 MB', 'Team seats for your Google or Microsoft 365 domain', 'Usage audit log without file contents', 'Invoice and a named contact'] },
     ],
     costs: [
-      ['Basic tools', '10 credits', 'Merge, split, compress, convert, rotate, sign, protect, watermark and most others.'],
-      ['Heavy tools', '25 credits', 'OCR, Chat with PDF, Summarize, Translate, Review contract, Invoices to Excel, Redact and Compare.'],
-      ['Batches', 'Per file', 'Running a tool on 20 files costs 20 uses.'],
+      ['On-device tools', 'Free', 'Merge, split, compress, sign, OCR, chat with PDF and every other tool with the green lock. No sign-up.'],
+      ['Server conversions', '10 credits', 'Word, Excel, PowerPoint, PDF/A and HTML conversions, which run on our server.'],
+      ['Big batches', 'Per file', 'Running an on-device tool on more than 10 files at once uses credits for each file.'],
     ],
     faq: [
       ['Do unused credits roll over?', 'No. Your balance resets to your plan\'s monthly credits on the 1st of each month.'],
-      ['Why do I need to sign in?', 'Every use is tied to a verified Google account. It keeps the service fair and lets businesses see who used what. Your files still stay on your device for most tools.'],
+      ['When do I need to sign in?', 'Only for conversions on our server, batches of more than 10 files and paid plans. Everything that runs on your device is free without an account. You can sign in with Google, Microsoft or a link sent to your email.'],
       ['How do I pay for Pro or Business?', 'Send a request from this page. We reply with an invoice and switch your plan on. Online card payment is coming later.'],
       ['What happens when I run out?', 'Tools stop until your credits reset on the 1st, or until you upgrade. Nothing you made is lost.'],
     ],
