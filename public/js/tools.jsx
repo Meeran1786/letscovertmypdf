@@ -764,32 +764,74 @@ function StepOptions({ step, onChange }) {
   if (step.op === 'protect') return <input className="inp" type="password" autoComplete="new-password" value={step.password || ''} onChange={ch('password')} placeholder="Password"/>;
   if (step.op === 'pagenumbers') return <div className="flex gap-2"><select className="inp" value={step.bates ? 'bates' : 'pages'} onChange={e => onChange({ ...step, bates: e.target.value === 'bates' })}><option value="pages">Page 1 of 9</option><option value="bates">Bates</option></select>{step.bates && <input className="inp" value={step.prefix || ''} onChange={ch('prefix')} placeholder="Prefix"/>}</div>;
   if (step.op === 'crop') return <input className="inp" type="number" value={step.margin || 20} onChange={ch('margin')} aria-label="Margin (pt)"/>;
-  if (step.op === 'redact') return <span className="text-xs" style={{color:'var(--muted)'}}>Emails, phones, card, IBAN and ID numbers</span>;
+  if (step.op === 'redact') { const ai = (step.redactTypes || []).includes('ai'); return <label className="flex items-center gap-2 text-xs" style={{color:'var(--muted)'}}><span>Emails, phones, card, IBAN and ID numbers</span><input type="checkbox" checked={ai} onChange={e => onChange({ ...step, redactTypes: e.target.checked ? [...DEFAULT_REDACT, 'ai'] : undefined })}/> + names and addresses (on-device AI)</label>; }
   return null;
 }
 
+/* Saved workflows live on the account (Pro: needs sign-in, running one uses
+   credits). Workflows saved in this browser before accounts existed are moved
+   to the account on first sign-in. Presets and unsaved workflows stay free. */
+async function flowsApi(token, method = 'GET', workflows) {
+  const r = await fetch('/api/me/workflows', { method, headers: { Authorization: `Bearer ${token}`, ...(workflows ? { 'Content-Type': 'application/json' } : {}) }, body: workflows ? JSON.stringify({ workflows }) : undefined });
+  if (!r.ok) throw Object.assign(new Error((await r.json().catch(() => ({}))).error || 'Could not reach your saved workflows.'), { status: r.status });
+  return (await r.json()).workflows || [];
+}
+const flowFile = f => new Blob([JSON.stringify({ app: 'LetsConvertPDF', kind: 'workflow', version: 1, name: f.name, merge: !!f.merge, steps: f.steps.map(s => s.op === 'protect' ? { ...s, password: '' } : s) }, null, 2)], { type: 'application/json' });
+
 function WorkflowBuilder({ config, set }) {
-  const [saved, setSaved] = useState(loadFlows);
+  const { token, openAuth } = useAuth();
+  const [saved, setSaved] = useState([]);
   const [name, setName] = useState('');
+  const [msg, setMsg] = useState('');
+  const importRef = useRef(null);
   const steps = config.steps || [];
-  const setSteps = fn => set(c => ({ ...c, steps: fn(c.steps || []) }));
-  const use = f => set(c => ({ ...c, steps: f.steps.map(s => ({ ...s })), merge: !!f.merge }));
+  const setSteps = fn => set(c => ({ ...c, steps: fn(c.steps || []), savedFlow: null }));
+  const use = (f, fromAccount) => set(c => ({ ...c, steps: f.steps.map(s => ({ ...s })), merge: !!f.merge, savedFlow: fromAccount ? f.name : null }));
   useEffect(() => { if (!config.steps) use(BUILTIN_FLOWS[0]); }, []);
-  const save = () => {
+  useEffect(() => {
+    if (!token) { setSaved([]); return; }
+    let live = true;
+    (async () => {
+      let list = await flowsApi(token);
+      const local = loadFlows();
+      if (local.length) {   // one-time move from this browser to the account
+        const names = new Set(list.map(f => f.name));
+        list = await flowsApi(token, 'PUT', [...list, ...local.filter(f => !names.has(f.name))]);
+        try { localStorage.removeItem(FLOWS_KEY); } catch {}
+      }
+      if (live) setSaved(list);
+    })().catch(e => live && setMsg(e.message));
+    return () => { live = false; };
+  }, [token]);
+  const persist = async next => { try { setSaved(await flowsApi(token, 'PUT', next)); setMsg(''); return true; } catch (e) { setMsg(e.message); return false; } };
+  const save = async () => {
     if (!name.trim() || !steps.length) return;
-    const next = [...saved.filter(f => f.name !== name.trim()), { name: name.trim(), merge: !!config.merge, steps: steps.map(s => s.op === 'protect' ? { ...s, password: '' } : s) }];
-    setSaved(next); try { localStorage.setItem(FLOWS_KEY, JSON.stringify(next)); } catch {} setName('');
+    if (!token) { openAuth('login', tr('gate.flowSave', 'Saving workflows to reuse them is a Pro feature that needs a free account. You can still run this workflow now without signing in.')); return; }
+    const n = name.trim();
+    if (await persist([...saved.filter(f => f.name !== n), { name: n, merge: !!config.merge, steps: steps.map(s => s.op === 'protect' ? { ...s, password: '' } : s) }])) { setName(''); set(c => ({ ...c, savedFlow: n })); setMsg(`Saved “${n}” to your account.`); }
   };
-  const del = n => { const next = saved.filter(f => f.name !== n); setSaved(next); try { localStorage.setItem(FLOWS_KEY, JSON.stringify(next)); } catch {} };
+  const del = n => persist(saved.filter(f => f.name !== n));
+  const exportFlow = () => { const f = { name: name.trim() || config.savedFlow || 'workflow', merge: !!config.merge, steps }; const a = document.createElement('a'); a.href = URL.createObjectURL(flowFile(f)); a.download = `${f.name.replace(/[^\w-]+/g, '_')}.lcpdf-workflow.json`; a.click(); };
+  const importFlow = async e => {
+    const file = e.target.files[0]; e.target.value = ''; if (!file) return;
+    try {
+      const j = JSON.parse(await file.text());
+      const ok = j && j.kind === 'workflow' && Array.isArray(j.steps) && j.steps.every(s => s && STEP_LABELS[s.op]);
+      if (!ok) throw new Error();
+      set(c => ({ ...c, steps: j.steps.slice(0, 20).map(s => ({ ...s, password: s.op === 'protect' ? '' : undefined })), merge: !!j.merge, savedFlow: null }));
+      setName(String(j.name || '').slice(0, 60)); setMsg(`Imported “${j.name || 'workflow'}”. Save it to keep it on your account.`);
+    } catch { setMsg('That file is not a LetsConvertPDF workflow.'); }
+  };
   return (
     <div className="space-y-4">
       <div>
-        <p className="text-xs font-medium mb-2" style={{color:'var(--muted)'}}>Start from a preset</p>
+        <p className="text-xs font-medium mb-2" style={{color:'var(--muted)'}}>Start from a preset{saved.length ? ' or one of your saved workflows' : ''}</p>
         <div className="flex flex-wrap gap-2">
-          {[...BUILTIN_FLOWS, ...saved].map(f => (
-            <span key={f.name} className="inline-flex items-center rounded-full text-xs" style={{background:'var(--bg-input)',border:'1px solid var(--border-s)',color:'var(--text)'}}>
-              <button onClick={() => use(f)} className="px-3 py-1.5">{f.name}</button>
-              {saved.includes(f) && <button onClick={() => del(f.name)} className="pr-2 text-red-400" aria-label={`Delete ${f.name}`}>×</button>}
+          {BUILTIN_FLOWS.map(f => <button key={f.name} onClick={() => use(f, false)} className="px-3 py-1.5 rounded-full text-xs" style={{background:'var(--bg-input)',border:'1px solid var(--border-s)',color:'var(--text)'}}>{f.name}</button>)}
+          {saved.map(f => (
+            <span key={f.name} className="inline-flex items-center rounded-full text-xs" style={{background: config.savedFlow === f.name ? 'rgba(37,99,235,0.15)' : 'var(--bg-input)',border:`1px solid ${config.savedFlow === f.name ? '#2563EB' : 'var(--border-s)'}`,color:'var(--text)'}}>
+              <button onClick={() => use(f, true)} className="px-3 py-1.5"><Ic n="flow" sz={11} cls="inline mr-1"/>{f.name}</button>
+              <button onClick={() => del(f.name)} className="pr-2 text-red-400" aria-label={`Delete ${f.name}`}>×</button>
             </span>
           ))}
         </div>
@@ -809,9 +851,17 @@ function WorkflowBuilder({ config, set }) {
         <select className="inp w-auto" value="" onChange={e => { if (e.target.value) setSteps(ss => [...ss, { op: e.target.value }]); }} aria-label="Add a step">
           <option value="">+ Add a step…</option>{Object.entries(STEP_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </select>
-        <label className="flex items-center gap-2 text-xs" style={{color:'var(--text)'}}><input type="checkbox" checked={!!config.merge} onChange={e => set(c => ({ ...c, merge: e.target.checked }))}/> Merge all files first</label>
+        <label className="flex items-center gap-2 text-xs" style={{color:'var(--text)'}}><input type="checkbox" checked={!!config.merge} onChange={e => set(c => ({ ...c, merge: e.target.checked, savedFlow: null }))}/> Merge all files first</label>
       </div>
-      <div className="flex gap-2"><input className="inp" value={name} onChange={e => setName(e.target.value)} placeholder="Name this workflow to reuse it"/><button onClick={save} disabled={!name.trim()} className="px-4 rounded-xl text-xs font-semibold text-white disabled:opacity-50" style={{background:'#2563EB'}}>Save</button></div>
+      <div className="flex flex-wrap gap-2">
+        <input className="inp flex-1 min-w-48" value={name} onChange={e => setName(e.target.value)} placeholder="Name this workflow to reuse it" aria-label="Workflow name"/>
+        <button onClick={save} disabled={!name.trim() || !steps.length} className="px-4 py-2 rounded-xl text-xs font-semibold text-white disabled:opacity-50" style={{background:'#2563EB'}}>{token ? 'Save to my account' : 'Sign in to save'}</button>
+        <button onClick={exportFlow} disabled={!steps.length} className="px-3 py-2 rounded-xl text-xs disabled:opacity-50" style={{background:'var(--bg-input)',border:'1px solid var(--border-s)',color:'var(--text)'}}>Export</button>
+        <button onClick={() => importRef.current.click()} className="px-3 py-2 rounded-xl text-xs" style={{background:'var(--bg-input)',border:'1px solid var(--border-s)',color:'var(--text)'}}>Import</button>
+        <input ref={importRef} type="file" accept=".json,application/json" className="hidden" onChange={importFlow}/>
+      </div>
+      {msg && <p className="text-xs" style={{color:'var(--muted)'}} aria-live="polite">{msg}</p>}
+      <p className="text-[11px]" style={{color:'var(--subtle)'}}>{config.savedFlow ? `Running your saved workflow “${config.savedFlow}” uses credits. ` : 'Presets and workflows you build here run free with no sign-in. '}Saved workflows keep only the steps, never your files or passwords. Export one to share it with your team.</p>
     </div>
   );
 }

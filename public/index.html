@@ -1329,9 +1329,11 @@ function Workspace({ tool, onBack, preset }) {
         if (tool.id==='protect' && config.password!==config.confirmPw) throw new Error('Passwords do not match.');
         if (tool.id==='merge' && files.length<2) throw new Error('Add at least two PDFs to merge.');
         // Free and anonymous on the device; only big batches use an account and credits.
-        if (files.length > FREE_BATCH) {
-          if (!token) { setState('config'); openAuth('login', tr('gate.batch','Batches of more than 10 files need a free account. Up to 10 files at a time need no sign-in.')); return; }
-          await consumeUsage(tool.id, token, tool.batch ? files.length : 1, largest(files));
+        // A saved workflow from the account is a Pro feature and uses credits too.
+        const savedFlow = tool.id==='workflow' && !!config.savedFlow;
+        if (files.length > FREE_BATCH || savedFlow) {
+          if (!token) { setState('config'); openAuth('login', savedFlow ? tr('gate.flow','Saved workflows need a free account. Presets and workflows you build now run free with no sign-in.') : tr('gate.batch','Batches of more than 10 files need a free account. Up to 10 files at a time need no sign-in.')); return; }
+          await consumeUsage(tool.id, token, tool.batch || files.length > FREE_BATCH ? files.length : 1, largest(files));
         }
         setStatus(tr('ws.processing','Processing on your device…'));tick(20);
         const batch = tool.batch && files.length > 1;
