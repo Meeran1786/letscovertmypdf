@@ -678,7 +678,16 @@ const BANK_HEAD = {
   amount: /^(?:amount|transaction amount|amt\.?)$/i,
   balance: /^(?:balance|running balance|closing balance|bal\.?|balance \(.*\))$/i,
 };
-const bankNum = s => { const t = String(s).trim().replace(/\s?(cr|dr)\.?$/i, ''); return toNumber(t) ?? toNumber(t.replace(/^[A-Z]{3}\s?/, '')); };
+// Accepts 1,234.56 and Indian lakh grouping 1,14,630.23, an optional currency
+// code or symbol, brackets or a minus for negatives, and a Cr/Dr suffix.
+const bankNum = s => {
+  let t = String(s).trim().replace(/\s?(cr|dr)\.?$/i, '').replace(/^(?:[A-Z]{3}|Rs\.?|[$€£₹¥])\s?/i, '').trim();
+  const neg = /^\(.*\)$|^-/.test(t); t = t.replace(/^[(-]|\)$/g, '');
+  if (!/^\d{1,3}(?:,\d{2,3})*(?:\.\d{1,2})?$|^\d+(?:\.\d{1,2})?$/.test(t)) return null;
+  if (!/[.,]/.test(t) && t.length > 7) return null;          // long digit runs are references, not money
+  const n = parseFloat(t.replace(/,/g, ''));
+  return isNaN(n) ? null : neg ? -n : n;
+};
 const signFromSuffix = s => /\bdr\.?$/i.test(String(s).trim()) ? -1 : 1;
 
 async function parseStatement(file, onStatus) {
@@ -690,7 +699,7 @@ async function parseStatement(file, onStatus) {
   // Columns from the first header line; reused on later pages.
   let cols = null;
   const headerOf = l => {
-    const roles = l.cells.map(c => { const t = c.str.trim(); return Object.keys(BANK_HEAD).find(k => BANK_HEAD[k].test(t)) || null; });
+    const roles = l.cells.map(c => { const t = c.str.trim().replace(/\s*[\(\[][^)\]]*[\)\]]\s*$/, '').replace(/\.$/, '').trim(); return Object.keys(BANK_HEAD).find(k => BANK_HEAD[k].test(t)) || null; });
     const have = new Set(roles.filter(Boolean));
     if (!have.has('date') || !(have.has('balance') || have.has('debit') || have.has('credit') || have.has('amount'))) return null;
     return l.cells.map((c, i) => ({ role: roles[i], left: c.x, right: c.x + c.w, mid: c.x + c.w / 2 })).filter(c => c.role);
@@ -700,37 +709,48 @@ async function parseStatement(file, onStatus) {
   const opening = find(new RegExp(String.raw`(?:(?:opening|previous|starting|beginning)\s+balance|balance\s+(?:brought\s+forward|b\/f|forward))[^\d-]*` + AMT, 'i'));
   const closing = find(new RegExp(String.raw`(?:(?:closing|ending|new|final)\s+balance|balance\s+(?:carried\s+forward|c\/f))[^\d-]*` + AMT, 'i'));
   const currency = (lines.map(l => l.text.match(/\b(USD|EUR|GBP|PKR|INR|AED|SAR|CAD|AUD|SGD|MYR|ZAR|NGN|KES|BDT|LKR|QAR|KWD|OMR|BHD)\b/)).find(Boolean) || [])[1] || '';
-  const txs = [];
+  const rows = [];
+  const fullDate = t => { const m = t.trim().match(BANK_DATE); return m && m[1].length >= t.trim().length - 1; };
+  const NUM_ROLES = ['debit', 'credit', 'amount', 'balance'];
+  // Put one cell into a row: numbers by right edge (they're right-aligned), words into the description.
+  const take = (row, c, onlyEmpty) => {
+    const n = bankNum(c.str);
+    if (n == null) { if (!fullDate(c.str)) row.desc = (row.desc + ' ' + c.str.trim()).trim(); return; }
+    const numCols = cols.filter(k => NUM_ROLES.includes(k.role)); if (!numCols.length) return;
+    const best = numCols.reduce((a, k) => Math.abs(k.right - (c.x + c.w)) < Math.abs(a.right - (c.x + c.w)) ? k : a, numCols[0]);
+    if (Math.abs(best.right - (c.x + c.w)) > 60) { row.desc = (row.desc + ' ' + c.str.trim()).trim(); return; }   // e.g. a cheque number
+    if (onlyEmpty && row[best.role] != null) return;
+    const v = Math.abs(n) * (n < 0 || signFromSuffix(c.str) < 0 ? -1 : 1);
+    row[best.role] = best.role === 'balance' || best.role === 'amount' ? v : Math.abs(v);
+  };
   for (const l of lines) {
     const h = headerOf(l); if (h) { cols = h; continue; }
     if (!cols) continue;
-    const first = l.cells[0]; const isTx = first && BANK_DATE.test(first.str.trim()) && Math.abs(first.x - cols.find(c => c.role === 'date').left) < 40;
+    const first = l.cells[0]; const dcol = cols.find(c => c.role === 'date');
+    const isTx = first && BANK_DATE.test(first.str.trim()) && Math.abs(first.x - dcol.left) < 40;
     if (!isTx) {
-      // Wrapped description: no date and no amounts, sitting under the description column.
-      const prev = txs[txs.length - 1]; const dcol = cols.find(c => c.role === 'desc');
-      if (prev && prev.page === l.page && dcol && l.cells.every(c => bankNum(c.str) == null) && Math.abs(l.x - dcol.left) < 30 && prev.y - l.y < l.size * 2.6 && !/balance|total|page \d/i.test(l.text)) { prev.desc += ' ' + l.text; prev.y = l.y; }
+      // Rows often span several lines: wrapped narration, and amounts set in the
+      // vertical middle of the row. Attach such lines to the row above.
+      const prev = rows[rows.length - 1];
+      if (prev && prev.page === l.page && prev.lastY - l.y < l.size * 2.8 && !/opening|closing|total|page \\d|statement summary|brought forward|carried forward/i.test(l.text)) {
+        for (const c of l.cells) take(prev, c, true);
+        prev.lastY = l.y;
+      }
       continue;
     }
-    const row = { date: first.str.trim().match(BANK_DATE)[1], desc: '', debit: null, credit: null, amount: null, balance: null, page: l.page, y: l.y, raw: l.text };
+    const row = { date: first.str.trim().match(BANK_DATE)[1], desc: '', debit: null, credit: null, amount: null, balance: null, page: l.page, y: l.y, lastY: l.y, raw: l.text };
     const rest = first.str.trim().slice(row.date.length).trim();
     if (rest) row.desc = rest;
-    for (const c of l.cells.slice(1)) {
-      const n = bankNum(c.str);
-      if (n == null) { row.desc = (row.desc + ' ' + c.str.trim()).trim(); continue; }
-      // Numbers are right-aligned: match on the right edge.
-      const numCols = cols.filter(k => ['debit', 'credit', 'amount', 'balance'].includes(k.role));
-      const best = numCols.reduce((a, k) => Math.abs(k.right - (c.x + c.w)) < Math.abs(a.right - (c.x + c.w)) ? k : a, numCols[0]);
-      if (!best) continue;
-      const v = Math.abs(n) * (n < 0 || signFromSuffix(c.str) < 0 ? -1 : 1);
-      if (best.role === 'balance') row.balance = v;
-      else if (best.role === 'amount') { row.amount = v; }
-      else row[best.role] = Math.abs(v);
-    }
+    for (const c of l.cells.slice(1)) take(row, c, false);
+    rows.push(row);
+  }
+  const txs = [];
+  for (const row of rows) {
     if (row.amount != null && row.debit == null && row.credit == null) { if (row.amount < 0) row.debit = -row.amount; else row.credit = row.amount; }
     if (/^(opening|previous|balance b\/?f|balance brought forward)/i.test(row.desc) && row.debit == null && row.credit == null) { if (!opening && row.balance != null) txs.openingRow = row.balance; continue; }
     if (/^(closing|balance c\/?f|balance carried forward)/i.test(row.desc) && row.debit == null && row.credit == null) continue;
     if (row.debit == null && row.credit == null && row.balance == null) continue;
-    txs.push(row);
+    delete row.lastY; txs.push(row);
   }
   return { name: file.name, txs, opening: opening ? opening.value : (txs.openingRow ?? null), closing: closing ? closing.value : null, currency, headerFound: !!cols };
 }
