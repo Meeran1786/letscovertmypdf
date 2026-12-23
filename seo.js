@@ -171,12 +171,12 @@ const PAGES = {
     local: false,
   },
   'pdf-to-ppt': {
-    title: 'PDF to PowerPoint Free — Convert PDF to PPTX',
-    h1: 'Convert PDF to PowerPoint',
-    desc: 'Convert PDF pages into PowerPoint slides. Files are deleted within 60 seconds. Free.',
+    title: 'PDF to PPT Free — Convert PDF to PowerPoint (PPTX)',
+    h1: 'Convert PDF to PowerPoint (PPT)',
+    desc: 'Convert PDF to PPT online: each page becomes an editable PowerPoint slide. Free, no watermark, files deleted within 60 seconds.',
     intro: 'Reuse PDF pages in a presentation, one page per slide.',
     steps: ['Choose a PDF.', 'Convert it.', 'Download the PPTX.'],
-    faq: [['Can I edit the slides?', 'Yes, text and images are placed on editable slides.']],
+    faq: [['Can I edit the slides?', 'Yes, text and images are placed on editable slides.'], ['Is the file PPT or PPTX?', 'You get a .pptx file, which opens in PowerPoint, Google Slides and Keynote. PowerPoint can save it as an older .ppt if you need one.']],
     local: false,
   },
   'watermark-pdf': {
