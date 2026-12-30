@@ -308,6 +308,38 @@
 "flatten": [
 "Achatar PDF",
 "Fixe as respostas do formulário na página para que não possam ser alteradas."
+],
+"bank": [
+"Extrato bancário para Excel",
+"Transforme extratos em linhas limpas no Excel e confira se cada saldo bate."
+],
+"crosscheck": [
+"Conferir documentos",
+"Compare pedido de compra, nota fiscal e comprovante de entrega. Aponta totais, quantidades e preços diferentes."
+],
+"digisign": [
+"Assinatura digital",
+"Assine com seu certificado (.p12/.pfx). Quem lê pode confirmar que nada mudou."
+],
+"verify": [
+"Verificar assinatura",
+"Veja quem assinou um PDF e se ele foi alterado depois da assinatura."
+],
+"cleanscan": [
+"Limpar digitalização",
+"Endireite páginas tortas, clareie o fundo e remova bordas escuras."
+],
+"bookmarks": [
+"Editar marcadores",
+"Adicione, renomeie e aninhe marcadores, ou crie-os a partir dos títulos."
+],
+"readaloud": [
+"Ler PDF em voz alta",
+"Ouça qualquer PDF com as vozes do seu próprio aparelho."
+],
+"bates": [
+"Numeração Bates",
+"Numere um conjunto inteiro de documentos, nomeie arquivos por intervalo e gere um índice."
 ]
 }
 }

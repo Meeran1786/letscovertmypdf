@@ -308,6 +308,38 @@
 "flatten": [
 "Aplatir PDF",
 "Figez les réponses du formulaire dans la page pour qu'elles ne puissent plus changer."
+],
+"bank": [
+"Relevé bancaire vers Excel",
+"Transformez vos relevés en lignes Excel propres et vérifiez que chaque solde est juste."
+],
+"crosscheck": [
+"Rapprocher des documents",
+"Comparez bon de commande, facture et bon de livraison. Signale les écarts de totaux, quantités et prix."
+],
+"digisign": [
+"Signature numérique",
+"Signez avec votre certificat (.p12/.pfx). Le lecteur peut vérifier que rien n'a changé."
+],
+"verify": [
+"Vérifier une signature",
+"Voyez qui a signé un PDF et s'il a été modifié après la signature."
+],
+"cleanscan": [
+"Nettoyer un scan",
+"Redressez les pages, blanchissez le fond et supprimez les bords sombres."
+],
+"bookmarks": [
+"Modifier les signets",
+"Ajoutez, renommez et imbriquez des signets, ou créez-les à partir des titres."
+],
+"readaloud": [
+"Lire un PDF à voix haute",
+"Écoutez n'importe quel PDF avec les voix de votre appareil."
+],
+"bates": [
+"Numérotation Bates",
+"Numérotez tout un lot de pièces, nommez les fichiers par plage et obtenez un index."
 ]
 }
 }

@@ -441,6 +441,7 @@ const readIndex = () => {
 // One URL per page: /merge-pdf/ and /index.html redirect to the canonical URL,
 // so Google doesn't list them as duplicates ("Alternate page with canonical").
 app.get('/index.html', (req, res) => res.redirect(301, '/'));
+app.get('/plans', (req, res) => res.redirect(301, '/pricing')); // the plans page lives at /pricing
 app.get(/^\/.+\/$/, (req, res) => {
   const q = req.originalUrl.indexOf('?');
   res.redirect(301, '/' + req.path.replace(/^\/+|\/+$/g, '') + (q >= 0 ? req.originalUrl.slice(q) : ''));

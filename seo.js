@@ -752,12 +752,31 @@ function toolIdFor(html, slug) {
   return slugIds[slug];
 }
 
-/** <link rel="alternate" hreflang> for every language version of `slug` ('' = home). */
-function alternates(slug) {
-  const tail = slug ? `/${slug}` : '/';
-  return i18n.LANGS.map(l => `<link rel="alternate" hreflang="${l}" href="${SITE}${l === 'en' ? '' : '/' + l}${l === 'en' ? tail : (slug ? tail : '')}" />`).join('\n')
-    + `\n<link rel="alternate" hreflang="x-default" href="${SITE}${tail}" />`;
+/** URL of the `lang` version of `slug` ('' = home). */
+const langUrl = (slug, l) => (l === 'en' ? `${SITE}/${slug}` : `${SITE}/${l}${slug ? '/' + slug : ''}`);
+
+/** Languages `slug` really exists in: every language for the home page, and for a
+   tool only those whose language file translates it. An untranslated tool has no
+   /xx/ page, so it must not be in the sitemap or in hreflang (Google reads a
+   hreflang that points at a 404 as an error). */
+function langsFor(html, slug) {
+  if (!slug) return i18n.LANGS;
+  if (!PAGES[slug]) return ['en'];
+  const id = toolIdFor(html, slug);
+  return i18n.LANGS.filter(l => l === 'en' || (id && i18n.tool(l, id)));
 }
+
+/** <link rel="alternate" hreflang> for every language version of `slug` ('' = home). */
+function alternates(slug, html) {
+  const langs = html ? langsFor(html, slug) : i18n.LANGS;
+  if (langs.length < 2) return '';
+  return langs.map(l => `<link rel="alternate" hreflang="${l}" href="${langUrl(slug, l)}" />`).join('\n')
+    + `\n<link rel="alternate" hreflang="x-default" href="${langUrl(slug, 'en')}" />`;
+}
+
+/** "Merge PDF Free — … | LetsConvertPDF" when the brand still fits in ~70 characters. */
+const BRAND = ' | LetsConvertPDF';
+const branded = t => (t.includes('LetsConvertPDF') || t.length + BRAND.length > 70 ? t : t + BRAND);
 
 /** BreadcrumbList (Home › Tool) so results show the site name and path, not a bare URL. */
 function crumbs(name, url, lang = 'en') {
@@ -807,7 +826,8 @@ function setHead(html, { title, desc, url }) {
     .replace(/(<meta property="og:url" content=")[^"]*(")/, `$1${url}$2`)
     .replace(/(<meta property="og:title" content=")[^"]*(")/, `$1${esc(title)}$2`)
     .replace(/(<meta property="og:description" content=")[^"]*(")/, `$1${esc(desc)}$2`)
-    .replace(/(<meta name="twitter:title" content=")[^"]*(")/, `$1${esc(title)}$2`);
+    .replace(/(<meta name="twitter:title" content=")[^"]*(")/, `$1${esc(title)}$2`)
+    .replace(/(<meta name="twitter:description" content=")[^"]*(")/, `$1${esc(desc)}$2`);
 }
 
 const HOME_FAQ = [
@@ -841,10 +861,10 @@ ${en ? `<h2>Questions</h2>${HOME_FAQ.map(([q, a]) => `<h3>${esc(q)}</h3><p>${esc
 /** The home page in `lang` ('en' adds only the hreflang links). */
 function renderHome(html, lang = 'en') {
   const body = h => h.replace('<div id="root"></div>', () => `<div id="root">${homeArticle(html, lang)}</div>`);
-  if (lang === 'en') return body(html.replace('</head>', `${faqSchema({ faq: HOME_FAQ })}\n${alternates('')}\n</head>`));
+  if (lang === 'en') return body(html.replace('</head>', `${faqSchema({ faq: HOME_FAQ })}\n${alternates('', html)}\n</head>`));
   if (!i18n.has(lang)) return null;
   const out = setHead(html, { title: i18n.ui(lang, 'home.title', ''), desc: i18n.ui(lang, 'home.desc', ''), url: `${SITE}/${lang}` });
-  return injectLang(body(out.replace('</head>', `${alternates('')}\n</head>`)), lang);
+  return injectLang(body(out.replace('</head>', `${alternates('', html)}\n</head>`)), lang);
 }
 
 /** Returns index.html personalised for `slug` (in `lang`), or null for unknown paths. */
@@ -855,30 +875,30 @@ function renderPage(html, slug, lang = 'en') {
     const page = localPage(html, slug, lang);
     if (!page) return null;
     const url = `${SITE}/${lang}/${slug}`;
-    const out = setHead(html, { title: page.title, desc: page.desc, url })
+    const out = setHead(html, { title: branded(page.title), desc: page.desc, url })
       .replace(/<script type="application\/ld\+json">\{"@context":"https:\/\/schema.org","@type":"WebApplication"[^<]*<\/script>/, toolSchema({ ...page, local: undefined }, url))
-      .replace('</head>', `${crumbs(page.h1, url, lang)}\n${alternates(slug)}\n</head>`)
+      .replace('</head>', `${crumbs(page.h1, url, lang)}\n${alternates(slug, html)}\n</head>`)
       .replace('<div id="root"></div>', `<div id="root">${localArticle(html, page, slug, lang)}</div>`);
     return injectLang(out, lang);
   }
   if (slug === PRICING.slug) {
     const url = `${SITE}/${slug}`;
-    return setHead(html, { title: PRICING.title, desc: PRICING.desc, url })
+    return setHead(html, { title: branded(PRICING.title), desc: PRICING.desc, url })
       .replace('</head>', `${faqSchema(PRICING)}\n${crumbs(PRICING.h1, url)}\n</head>`)
       .replace('<div id="root"></div>', `<div id="root">${pricingArticle()}</div>`);
   }
   if (AUD[slug] || slug === TRUST.slug) {
     const page = AUD[slug] || TRUST, url = `${SITE}/${slug}`;
-    return setHead(html, { title: page.title, desc: page.desc, url })
+    return setHead(html, { title: branded(page.title), desc: page.desc, url })
       .replace('</head>', `${faqSchema(page)}\n${crumbs(page.h1, url)}\n</head>`)
       .replace('<div id="root"></div>', `<div id="root">${AUD[slug] ? audienceArticle(page) : trustArticle()}</div>`);
   }
   const page = slug === 'privacy' ? PRIVACY_PAGE : PAGES[slug];
   if (!page) return null;
   const url = `${SITE}/${slug}`;
-  return setHead(html, { title: page.title, desc: page.desc, url })
+  return setHead(html, { title: branded(page.title), desc: page.desc, url })
     .replace(/<script type="application\/ld\+json">\{"@context":"https:\/\/schema.org","@type":"WebApplication"[^<]*<\/script>/, page.h1 && page.steps ? toolSchema(page, url) : '$&')
-    .replace('</head>', `${faqSchema(page)}\n${crumbs(page.h1, url)}\n${slug === 'privacy' ? '' : alternates(slug)}\n</head>`)
+    .replace('</head>', `${faqSchema(page)}\n${crumbs(page.h1, url)}\n${slug === 'privacy' ? '' : alternates(slug, html)}\n</head>`)
     .replace('<div id="root"></div>', `<div id="root">${article(page, slug)}</div>`);
 }
 
@@ -894,15 +914,25 @@ function contentDate() {
   return builtOn;
 }
 
+let indexHtml = null;
+const readIndexHtml = () => indexHtml || (indexHtml = require('fs').readFileSync(require('path').join(__dirname, 'public', 'index.html'), 'utf8'));
+
 function sitemapUrls() {
   // lastmod is the day the page content last changed (newest of the files the
   // pages are built from), not "today": Bing and Google ignore a lastmod that
   // changes on every fetch, and IndexNow re-sends pages only when it changes.
-  const today = contentDate();
-  const urls = ['', 'privacy', TRUST.slug, PRICING.slug, ...Object.keys(AUD), ...Object.keys(PAGES)].map(u => ({ loc: `${SITE}/${u}`, lastmod: today, priority: u === '' ? '1.0' : '0.8' }));
+  const today = contentDate(), html = readIndexHtml();
+  // Each page lists its other language versions (hreflang), only where they exist.
+  const entry = (slug, l, priority) => {
+    const langs = langsFor(html, slug);
+    return { loc: langUrl(slug, l), lastmod: today, priority, alternates: langs.length > 1 ? langs.map(x => ({ lang: x, href: langUrl(slug, x) })) : null };
+  };
+  const urls = ['', 'privacy', TRUST.slug, PRICING.slug, ...Object.keys(AUD)].map(u => ({ loc: `${SITE}/${u}`, lastmod: today, priority: u === '' ? '1.0' : '0.8' }));
+  urls[0] = entry('', 'en', '1.0');
+  for (const slug of Object.keys(PAGES)) urls.push(entry(slug, 'en', '0.8'));
   for (const l of i18n.LANGS.slice(1)) {
-    urls.push({ loc: `${SITE}/${l}`, lastmod: today, priority: '0.9' });
-    for (const slug of Object.keys(PAGES)) urls.push({ loc: `${SITE}/${l}/${slug}`, lastmod: today, priority: '0.7' });
+    urls.push(entry('', l, '0.9'));
+    for (const slug of Object.keys(PAGES)) if (langsFor(html, slug).includes(l)) urls.push(entry(slug, l, '0.7'));
   }
   urls.push(...require('./guides').sitemapEntries(PAGES).map(e => ({ ...e, lastmod: e.lastmod || today })));
   return urls;
@@ -910,8 +940,10 @@ function sitemapUrls() {
 
 function sitemap() {
   const urls = sitemapUrls();
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map(u =>
-    `  <url><loc>${u.loc}</loc><lastmod>${u.lastmod}</lastmod><priority>${u.priority}</priority></url>`).join('\n')}\n</urlset>\n`;
+  const alt = u => (u.alternates ? [...u.alternates, { lang: 'x-default', href: u.alternates[0].href }]
+    .map(a => `<xhtml:link rel="alternate" hreflang="${a.lang}" href="${a.href}"/>`).join('') : '');
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${urls.map(u =>
+    `  <url><loc>${u.loc}</loc><lastmod>${u.lastmod}</lastmod><priority>${u.priority}</priority>${alt(u)}</url>`).join('\n')}\n</urlset>\n`;
 }
 
 /* llms.txt (https://llmstxt.org): a plain Markdown map of the site for AI
@@ -955,6 +987,12 @@ ${AUDIENCES.map(a => `- [${a.h1}](${SITE}/${a.slug}): ${a.desc}`).join('\n')}
 `;
 }
 
-const robots = () => `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\nDisallow: /auth/\n\nSitemap: ${SITE}/sitemap.xml\n`;
+/* Everyone may crawl the public pages. The named search and AI crawlers get their
+   own group too (a crawler obeys only its most specific group, so each repeats the
+   same rules): it documents that they're welcome, and stays correct if the * group
+   is ever tightened. App state (/api/, /admin, /auth/) is never crawled. */
+const CRAWLERS = ['Googlebot', 'Bingbot', 'OAI-SearchBot', 'ChatGPT-User', 'GPTBot', 'PerplexityBot', 'ClaudeBot', 'Claude-SearchBot', 'Applebot', 'Google-Extended', 'DuckDuckBot'];
+const RULES = 'Allow: /\nDisallow: /api/\nDisallow: /admin\nDisallow: /auth/\n';
+const robots = () => `${['*', ...CRAWLERS].map(a => `User-agent: ${a}\n${RULES}`).join('\n')}\nSitemap: ${SITE}/sitemap.xml\n`;
 
 module.exports = { PRO_PRICE, proPriceText, PAGES, SITE, AUDIENCES, TRUST, howto, renderPage, renderHome, sitemap, sitemapUrls, robots, llmsTxt };
