@@ -433,7 +433,10 @@ app.get('/js/:name.jsx.js', (req, res, next) => {
   res.type('application/javascript').send(f.code);
 });
 const readIndex = () => {
-  if (!indexHtml || process.env.NODE_ENV !== 'production') indexHtml = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8');
+  // The Pro price (PRO_PRICE_* in .env) is written into the page, so the app and
+  // the server-rendered /pricing text always show the same number.
+  if (!indexHtml || process.env.NODE_ENV !== 'production') indexHtml = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8')
+    .replace('<script src="/js/audiences.js">', () => `<script>window.LCP_PRO_PRICE=${JSON.stringify(seo.PRO_PRICE).replace(/</g, '\\u003c')};</script>\n  <script src="/js/audiences.js">`);
   return indexHtml;
 };
 // One URL per page: /merge-pdf/ and /index.html redirect to the canonical URL,
@@ -629,6 +632,9 @@ app.post('/api/upgrade-request', requireUser, (req, res) => {
   const row = {
     t: new Date().toISOString(), email: req.userEmail, name: u.name || '', plan, currentPlan: planIdOf(u),
     company: clean(req.body?.company, 120), seats: Math.min(100_000, Math.max(0, parseInt(req.body?.seats, 10) || 0)) || null,
+    // The price shown when they asked, so the invoice matches what they saw.
+    billing: plan === 'pro' ? (req.body?.billing === 'annual' ? 'annual' : 'monthly') : null,
+    price: plan === 'pro' ? seo.proPriceText(req.body?.billing === 'annual') : null,
     phone: clean(req.body?.phone, 40), message: clean(req.body?.message, 1000),
   };
   fs.appendFile(REQUESTS_FILE, JSON.stringify(row) + '\n').catch(e => console.error('[Data] Could not save upgrade request:', e.message));
@@ -645,7 +651,7 @@ app.post('/api/upgrade-request', requireUser, (req, res) => {
 
 /* Saved workflows (Pro): the recipe only, never files or passwords. Kept on the
    account so they follow the user to other devices. */
-const FLOW_OPS = new Set(['compress', 'rotate', 'watermark', 'pagenumbers', 'flatten', 'ocr', 'protect', 'repair', 'crop', 'redact', 'removeblank', 'reverse', 'removeannots', 'removemeta', 'sanitize', 'greyscale', 'linearize', 'resize']);
+const FLOW_OPS = new Set(['compress', 'rotate', 'watermark', 'pagenumbers', 'flatten', 'ocr', 'protect', 'repair', 'crop', 'redact', 'removeblank', 'reverse', 'removeannots', 'removemeta', 'sanitize', 'greyscale', 'linearize', 'resize', 'cleanscan', 'toexcel']);
 function cleanFlows(list) {
   if (!Array.isArray(list)) return null;
   const out = [];

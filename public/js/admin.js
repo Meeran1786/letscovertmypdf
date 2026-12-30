@@ -380,8 +380,8 @@
       h('p', { class: 'muted small' }, 'Send the person an invoice, then switch their plan on in the Users tab.'),
       d.requests.length
         ? h('div', { style: { overflowX: 'auto' } }, h('table', {},
-            h('thead', {}, h('tr', {}, ['When', 'Email', 'Wants', 'Now on', 'Company', 'Seats', 'Phone', 'Message'].map(t => h('th', {}, t)))),
-            h('tbody', {}, d.requests.map(r => h('tr', {}, h('td', {}, fmtDate(r.t)), h('td', {}, r.email), h('td', {}, r.plan), h('td', {}, r.currentPlan || '—'),
+            h('thead', {}, h('tr', {}, ['When', 'Email', 'Wants', 'Billing', 'Now on', 'Company', 'Seats', 'Phone', 'Message'].map(t => h('th', {}, t)))),
+            h('tbody', {}, d.requests.map(r => h('tr', {}, h('td', {}, fmtDate(r.t)), h('td', {}, r.email), h('td', {}, r.plan), h('td', {}, r.price || '—'), h('td', {}, r.currentPlan || '—'),
               h('td', {}, r.company || '—'), h('td', {}, r.seats || '—'), h('td', {}, r.phone || '—'), h('td', {}, r.message || '—'))))))
         : h('p', { class: 'muted' }, 'No requests yet.')));
   }
