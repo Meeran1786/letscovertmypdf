@@ -893,13 +893,37 @@ function localPage(html, slug, lang) {
   };
 }
 
+/* The direct answer and the three standard questions in `lang`, built from
+   that language's phrases and the tool's translated name and description.
+   Returns null where the language file lacks the phrases. */
+function localAnswer(page, slug, lang) {
+  const u = k => i18n.ui(lang, k, null), m = toolMeta(slug);
+  if (!u('seo.answer')) return null;
+  const access = m.pro ? u('seo.accessPro') : m.server ? u('seo.accessServer') : u('seo.accessFree');
+  return u('seo.answer').replace('{tool}', page.h1).replace('{desc}', /[.!?।۔؟]$/.test(page.intro.trim()) ? page.intro.trim() : page.intro.trim() + '.')
+    .replace('{where}', page.local ? u('seo.whereLocal') : u('seo.whereServer')).replace('{access}', access);
+}
+function localFaq(page, slug, lang) {
+  const u = k => i18n.ui(lang, k, null), m = toolMeta(slug), t = x => x.replace('{tool}', page.h1);
+  if (!u('seo.qUpload')) return null;
+  return [
+    [t(u('seo.qUpload')), page.local ? u('seo.aUploadLocal') : u('seo.aUploadServer')],
+    [t(u('seo.qSafe')), page.local ? u('seo.aSafeLocal') : u('seo.aSafeServer')],
+    [t(u('seo.qAccount')), m.pro ? u('seo.aAccountPro') : m.server ? u('seo.aAccountServer') : u('seo.aAccountFree')],
+  ];
+}
+
 function localArticle(html, page, slug, lang) {
   const u = (k, f) => i18n.ui(lang, k, f);
-  const links = Object.keys(PAGES).filter(s => s !== slug).map(s => { const id = toolIdFor(html, s); const tr = id && i18n.tool(lang, id); return tr ? `<li><a href="/${lang}/${s}">${esc(tr[0])}</a></li>` : ''; }).join('');
+  const label = s => { const id = toolIdFor(html, s); const tr = id && i18n.tool(lang, id); return tr ? tr[0] : null; };
+  const lead = localAnswer(page, slug, lang), faq = localFaq(page, slug, lang);
+  const rel = related(slug).filter(label);
+  const links = (lead ? rel : Object.keys(PAGES).filter(s => s !== slug && label(s))).map(s => `<li><a href="/${lang}/${s}">${esc(label(s))}</a></li>`).join('');
   return `<main style="max-width:720px;margin:0 auto;padding:96px 16px;font-family:system-ui,sans-serif;color:#E2E8F0">
-<h1>${esc(page.h1)}</h1><p>${esc(page.intro)}</p><h2>${esc(u('seo.howto', 'How to use it'))}</h2><ol>${page.steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol>
+<h1>${esc(page.h1)}</h1><p>${lead ? `<strong>${esc(lead)}</strong>` : esc(page.intro)}</p><h2>${esc(u('seo.howto', 'How to use it'))}</h2><ol>${page.steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol>
 <p><strong>${esc(u('seo.privacy', 'Privacy'))}:</strong> ${esc(page.local ? u('seo.local', LOCAL) : u('seo.server', SERVER))}</p>
-<h2>${esc(u('seo.more', 'More free, private PDF tools'))}</h2><ul>${links}</ul></main>`;
+${faq ? `<h2>${esc(u('seo.questions', 'Questions'))}</h2>${faq.map(([q, a]) => `<h3>${esc(q)}</h3><p>${esc(a)}</p>`).join('')}` : ''}
+<h2>${esc(lead ? u('seo.related', 'Related tools') : u('seo.more', 'More free, private PDF tools'))}</h2><ul>${links}</ul>${lead ? `<p><a href="/${lang}">${esc(u('seo.all', 'All PDF tools'))}</a></p>` : ''}</main>`;
 }
 
 function setHead(html, { title, desc, url }) {
@@ -961,7 +985,7 @@ function renderPage(html, slug, lang = 'en') {
     const url = `${SITE}/${lang}/${slug}`;
     const out = setHead(html, { title: branded(page.title), desc: page.desc, url })
       .replace(/<script type="application\/ld\+json">\{"@context":"https:\/\/schema.org","@type":"WebApplication"[^<]*<\/script>/, toolSchema({ ...page, local: undefined }, url))
-      .replace('</head>', `${crumbs(page.h1, url, lang)}\n${alternates(slug, html)}\n</head>`)
+      .replace('</head>', `${faqSchema({ faq: localFaq(page, slug, lang) })}\n${howToSchema(page, url)}\n${crumbs(page.h1, url, lang)}\n${alternates(slug, html)}\n</head>`)
       .replace('<div id="root"></div>', `<div id="root">${localArticle(html, page, slug, lang)}</div>`);
     return injectLang(out, lang);
   }
