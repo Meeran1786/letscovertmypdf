@@ -308,6 +308,38 @@
 "flatten": [
 "Ratakan PDF",
 "Kunci isian formulir ke halaman agar tidak bisa diubah."
+],
+"bank": [
+"Rekening Koran ke Excel",
+"Ubah rekening koran jadi baris Excel yang rapi dan cek setiap saldo cocok."
+],
+"crosscheck": [
+"Cocokkan Dokumen",
+"Cocokkan PO, faktur, dan surat jalan. Menandai total, jumlah, dan harga yang berbeda."
+],
+"digisign": [
+"Tanda Tangan Digital",
+"Tanda tangani dengan sertifikat Anda (.p12/.pfx). Pembaca bisa memastikan tidak ada yang diubah."
+],
+"verify": [
+"Verifikasi Tanda Tangan",
+"Cek siapa yang menandatangani PDF dan apakah diubah setelahnya."
+],
+"cleanscan": [
+"Rapikan Hasil Scan",
+"Luruskan halaman miring, putihkan latar, dan hapus tepi gelap."
+],
+"bookmarks": [
+"Edit Bookmark",
+"Tambah, ganti nama, dan susun bookmark, atau buat dari judul."
+],
+"readaloud": [
+"Bacakan PDF",
+"Dengarkan PDF apa pun dengan suara bawaan perangkat Anda."
+],
+"bates": [
+"Penomoran Bates",
+"Beri nomor seluruh set dokumen, namai file per rentang, dan dapatkan indeks."
 ]
 }
 }

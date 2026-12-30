@@ -308,6 +308,38 @@
 "flatten": [
 "PDF reduzieren",
 "Formularantworten fest in die Seite einbetten, damit sie nicht mehr änderbar sind."
+],
+"bank": [
+"Kontoauszug zu Excel",
+"Kontoauszüge in saubere Excel-Zeilen umwandeln und prüfen, ob jeder Saldo stimmt."
+],
+"crosscheck": [
+"Dokumente abgleichen",
+"Bestellung, Rechnung und Lieferschein abgleichen. Zeigt abweichende Summen, Mengen und Preise."
+],
+"digisign": [
+"Digitale Signatur",
+"Mit Ihrem Zertifikat (.p12/.pfx) signieren. Empfänger können prüfen, dass nichts geändert wurde."
+],
+"verify": [
+"Signatur prüfen",
+"Prüfen, wer ein PDF signiert hat und ob es danach geändert wurde."
+],
+"cleanscan": [
+"Scan bereinigen",
+"Schiefe Seiten begradigen, Hintergrund aufhellen, dunkle Ränder entfernen."
+],
+"bookmarks": [
+"Lesezeichen bearbeiten",
+"Lesezeichen hinzufügen, umbenennen und verschachteln oder aus Überschriften erstellen."
+],
+"readaloud": [
+"PDF vorlesen",
+"Jedes PDF mit den Stimmen Ihres eigenen Geräts anhören."
+],
+"bates": [
+"Bates-Nummerierung",
+"Einen ganzen Dokumentensatz nummerieren, Dateien nach Bereich benennen und ein Verzeichnis erhalten."
 ]
 }
 }

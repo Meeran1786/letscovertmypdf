@@ -21,6 +21,7 @@
   }
 
   const toBytes = async (input) => {
+    if (window.lcpLibsReady) await window.lcpLibsReady; // PDF libraries load deferred
     if (input instanceof Uint8Array) return input;
     if (input instanceof ArrayBuffer) return new Uint8Array(input);
     return new Uint8Array(await input.arrayBuffer());
