@@ -748,7 +748,7 @@ function article(page, slug) {
   const guideLinks = guides.length ? `<h2>Guides</h2><ul>${guides.map(g => `<li><a href="/guides/${g.slug}">${esc(g.title)}</a></li>`).join('')}</ul>` : '';
   return `<main style="max-width:720px;margin:0 auto;padding:96px 16px;font-family:system-ui,sans-serif;color:#E2E8F0">
 <h1>${esc(page.h1)}</h1>${lead}${intro}${steps}${privacy}${faq}${guideLinks}
-<h2>${isTool ? 'Related tools' : 'More free, private PDF tools'}</h2><ul>${links}</ul><p>${isTool ? `<a href="/">All ${Object.keys(PAGES).length} PDF tools</a> · ` : ''}<a href="/privacy">How we keep your files private</a></p></main>`;
+<h2>${isTool ? 'Related tools' : 'More free, private PDF tools'}</h2><ul>${links}</ul><p>${isTool ? `<a href="/">All ${Object.keys(PAGES).length} PDF tools</a> · ` : ''}<a href="/privacy">How we keep your files private</a>${isTool ? ' · <a href="/compare">How we compare with iLovePDF, Smallpdf and Adobe</a>' : ''}</p></main>`;
 }
 
 /* Audience pages (/pdf-tools-for-lawyers, …) and the trust centre (/trust).
@@ -1044,6 +1044,7 @@ function sitemapUrls() {
     for (const slug of Object.keys(PAGES)) if (langsFor(html, slug).includes(l)) urls.push(entry(slug, l, '0.7'));
   }
   urls.push(...require('./guides').sitemapEntries(PAGES).map(e => ({ ...e, lastmod: e.lastmod || today })));
+  urls.push(...require('./compare').sitemapEntries());
   return urls;
 }
 
@@ -1085,6 +1086,10 @@ ${guides.map(g => `- [${g.title}](${SITE}/guides/${g.slug}): ${g.description}`).
 ## Who it is for
 
 ${AUDIENCES.map(a => `- [${a.h1}](${SITE}/${a.slug}): ${a.desc}`).join('\n')}
+
+## Comparisons
+
+${Object.entries(require('./compare').COMPARE).map(([s, c]) => `- [LetsConvertPDF vs ${c.name}](${SITE}/compare/${s}): ${c.desc}`).join('\n')}
 
 ## Optional
 
@@ -1137,6 +1142,10 @@ ${PRICING.plans.map(p => `- ${p.name}${p.id === 'pro' ? ` (${proPriceText(false)
 ## Who it is for
 
 ${AUDIENCES.map(a => `- [${a.h1}](${SITE}/${a.slug}): ${a.desc}`).join('\n')}
+
+## Comparisons
+
+${Object.entries(require('./compare').COMPARE).map(([s, c]) => `- [LetsConvertPDF vs ${c.name}](${SITE}/compare/${s}): ${c.desc}`).join('\n')}
 
 ## Languages
 

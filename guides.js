@@ -168,4 +168,4 @@ function sitemapEntries(pages) {
     ...guides.map(g => ({ loc: `${SITE}/guides/${g.slug}`, lastmod: g.updated || g.date, priority: '0.6' }))];
 }
 
-module.exports = { load, validate, parseFile, questions, renderGuide, renderIndex, sitemapEntries, markdown, DIR };
+module.exports = { load, validate, parseFile, questions, renderGuide, renderIndex, sitemapEntries, markdown, DIR, shell, esc };

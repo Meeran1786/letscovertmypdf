@@ -449,6 +449,16 @@ app.get(/^\/.+\/$/, (req, res) => {
 });
 const guides = require('./guides');
 app.get('/guides', (req, res) => res.type('html').send(guides.renderIndex(seo.PAGES)));
+// Comparison pages, and /solutions/* names for the existing audience pages.
+const compare = require('./compare');
+app.get('/compare', (req, res) => res.type('html').send(compare.renderIndex()));
+app.get('/compare/:slug', (req, res, next) => {
+  const html = compare.renderCompare(req.params.slug);
+  if (!html) return next();
+  res.type('html').send(html);
+});
+const SOLUTIONS = { 'banks-and-financial-services': 'pdf-tools-for-banks', 'accountants-and-auditors': 'pdf-tools-for-accountants', 'legal-teams': 'pdf-tools-for-lawyers', students: 'pdf-tools-for-students' };
+app.get('/solutions/:slug', (req, res, next) => SOLUTIONS[req.params.slug] ? res.redirect(301, `/${SOLUTIONS[req.params.slug]}`) : next());
 app.get('/guides/:slug', (req, res) => {
   const html = guides.renderGuide(req.params.slug, seo.PAGES);
   // A real 404 (not the app shell), so search engines drop removed guides.

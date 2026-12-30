@@ -24,7 +24,7 @@
         ['Fix messy scans', 'Turn photographed or scanned handouts into searchable, selectable text, then compress them for upload limits.'],
         ['Submit in the right format', 'Merge chapters, convert images or Word files to PDF, and shrink files to fit a portal\'s size limit.'],
       ],
-      tools: ['summarize-pdf', 'chat-with-pdf', 'ocr-pdf', 'merge-pdf', 'compress-pdf', 'jpg-to-pdf', 'word-to-pdf', 'translate-pdf'],
+      tools: ['summarize-pdf', 'chat-with-pdf', 'read-pdf-aloud', 'ocr-pdf', 'merge-pdf', 'compress-pdf', 'jpg-to-pdf', 'translate-pdf'],
       faq: [
         ['Is there a student plan?', 'Standard on-device tools are free for everyone, with no sign-up. A free account adds 1,000 credits a month for Pro AI tools and for Word, Excel and PowerPoint conversions.'],
         ['Will my essay be uploaded or used to train an AI?', 'No. Summaries and chat run on your own device. Your file never reaches our servers, so it cannot be stored or used for training.'],
@@ -75,7 +75,7 @@
         ['Build bundles', 'Merge exhibits, add Bates numbers or page numbers, and flatten forms before filing.'],
         ['Track every change', 'Compare two drafts to see every text or visual change, and review a contract for risky clauses, blanks and missing signatures.'],
       ],
-      tools: ['redact-pdf', 'add-page-numbers', 'compare-pdf', 'review-contract', 'merge-pdf', 'flatten-pdf', 'sign-pdf', 'pdf-workflows'],
+      tools: ['redact-pdf', 'bates-numbering', 'compare-pdf', 'review-contract', 'merge-pdf', 'flatten-pdf', 'sign-pdf', 'pdf-workflows'],
       flows: ['Court bundle: merge, add Bates numbers and compress in one go.', 'Share confidentially: watermark, redact and password-protect.'],
       faq: [
         ['Does the AI contract review send my contract anywhere?', 'No. The review runs in your browser. The contract text never leaves your device.'],

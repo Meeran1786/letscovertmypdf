@@ -2142,6 +2142,7 @@ function Footer({ onTool, onPrivacy, onTrust }) {
         <div className="flex flex-wrap gap-5 text-xs" style={{color:'var(--subtle)'}}>
           {TOOLS.slice(0,8).map(t=><a key={t.id} href={`${LP}/${t.slug}`} onClick={e=>{e.preventDefault();onTool(t);}} className="hover:text-blue-400 transition-colors">{t.label}</a>)}
           <a href="/guides" className="hover:text-blue-400 transition-colors">{tr('foot.guides','Guides')}</a>
+          <a href="/compare" className="hover:text-blue-400 transition-colors">{tr('foot.compare','Compare')}</a>
           <a href={`${LP}/privacy`} onClick={e=>{e.preventDefault();onPrivacy();}} className="hover:text-blue-400 transition-colors">{tr('foot.privacy','Privacy')}</a>
           <a href={`${LP}/trust`} onClick={e=>{e.preventDefault();onTrust();}} className="hover:text-blue-400 transition-colors">{tr('foot.trust','Trust & security')}</a>
           <a href={`${LP}/pricing`} onClick={e=>{e.preventDefault();goPricing();}} className="hover:text-blue-400 transition-colors">{tr('foot.pricing','Plans')}</a>
