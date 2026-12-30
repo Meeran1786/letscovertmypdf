@@ -414,6 +414,7 @@ for (const [route, dir] of Object.entries(VENDOR)) {
 app.get('/robots.txt', (req, res) => res.type('text/plain').send(seo.robots()));
 app.get('/sitemap.xml', (req, res) => res.type('application/xml').send(seo.sitemap()));
 app.get('/llms.txt', (req, res) => res.type('text/plain; charset=utf-8').send(seo.llmsTxt()));
+app.get('/llms-full.txt', (req, res) => res.type('text/plain; charset=utf-8').send(seo.llmsFullTxt()));
 const indexNow = require('./indexnow')(DATA_DIR, seo.SITE);
 // Google Search Console + Bing Webmaster Tools: sitemap on each deploy, weekly report by email.
 const webmasters = require('./webmasters')({

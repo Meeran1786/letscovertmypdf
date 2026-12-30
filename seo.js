@@ -669,16 +669,85 @@ const PRIVACY_PAGE = {
 
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
+/* ── Tool facts for answer engines ──────────────────────────────────────────
+   Category, engine and Pro flag come from the TOOLS list in index.html (the
+   app's own source), so what the page says about uploads and accounts always
+   matches what the tool really does. */
+let toolMetaCache = null;
+function toolMeta(slug) {
+  if (!toolMetaCache) {
+    toolMetaCache = {};
+    for (const m of readIndexHtml().matchAll(/\{ id:'[a-z0-9]+',\s*slug:'([a-z0-9-]+)',\s*label:'((?:[^'\\]|\\.)*)'.*?cat:'([A-Za-z]+)'.*?engine:'([a-z]+)'(.*?)\},?\n/g))
+      toolMetaCache[m[1]] = { label: m[2].replace(/\\'/g, "'"), cat: m[3], server: m[4] === 'server', pro: /pro:true/.test(m[5]) };
+  }
+  return toolMetaCache[slug] || { label: PAGES[slug] ? PAGES[slug].h1 : slug, cat: '', server: PAGES[slug] && PAGES[slug].local === false, pro: false };
+}
+
+/** Who can use the tool, in one sentence. */
+function access(slug) {
+  const m = toolMeta(slug);
+  if (m.pro) return 'It is a Pro tool, so it needs an account and uses credits.';
+  if (m.server) return 'It needs a free account with 1,000 credits a month, and adds no watermark.';
+  return 'It is free with no sign-up and adds no watermark.';
+}
+
+/** A 40-60 word direct answer: what the tool does, where the file goes, who can use it. */
+function answer(page, slug) {
+  // The description minus its "Free." / "Runs in your browser." sentences, which the answer says itself.
+  const what = page.desc.split(/(?<=\.)\s+/).filter(x => !/^(free|no upload|no sign-up)|browser|on your device|uploaded|deleted within/i.test(x)).join(' ').replace(/\.?$/, '.');
+  const where = page.local
+    ? 'It runs inside your web browser, so your file is never uploaded to a server.'
+    : 'Your file is sent over HTTPS to our converter and deleted within 60 seconds.';
+  let out = `${toolMeta(slug).label} with LetsConvertPDF: ${what} ${where} ${access(slug)}`;
+  if (out.split(/\s+/).length < 40) out += ' It works in any modern browser on phones, tablets and computers.';
+  return out;
+}
+
+/** The tool's own questions, plus the privacy and account questions people ask about every tool. */
+function toolFaq(page, slug) {
+  const m = toolMeta(slug), name = m.label;
+  const faq = [...(page.faq || [])];
+  const have = q => faq.some(([x]) => x.toLowerCase().includes(q));
+  if (!have('upload')) faq.push([`Does LetsConvertPDF upload my file when I use ${name}?`, page.local
+    ? 'No. The tool runs in your browser with WebAssembly, and the file never leaves your device. You can check it yourself: open your browser\'s developer tools, go to the Network tab and run the tool. No file is sent.'
+    : 'Yes, this conversion needs our server. The file is sent over HTTPS, processed in an isolated folder and deleted within 60 seconds. It is never stored or shared, and never used to train AI.']);
+  if (!have('safe') && !have('confidential')) faq.push([`Is ${name} safe for confidential files like bank statements or contracts?`, page.local
+    ? 'Yes. Because the file is processed on your own device, there is no copy on anyone else\'s server to leak. That makes it suitable for client documents at banks, CA firms, audit firms and legal teams, where uploading files to outside services is often not allowed.'
+    : 'The file is encrypted in transit and deleted within 60 seconds, but it does leave your device. For the most sensitive documents, prefer the on-device tools, which never upload anything.']);
+  if (!have('account') && !have('sign')) faq.push([`Do I need an account to use ${name}?`, m.pro
+    ? 'Yes. It is a Pro tool, so it needs a free account and uses credits. Free accounts get 1,000 credits a month. The file still never leaves your device.'
+    : m.server ? 'Yes, a free account (Google, Microsoft or a work-email link). Free accounts get 1,000 credits a month.'
+      : 'No. On-device tools work without signing in. An account is only needed for server conversions, Pro tools and batches of more than 10 files.']);
+  return faq;
+}
+
+/** 4-6 tools that people use alongside this one: same category first. */
+const RELATED_EXTRA = {
+  'merge-pdf': ['compress-pdf', 'organize-pdf'], 'compress-pdf': ['merge-pdf', 'pdf-to-jpg'], 'redact-pdf': ['remove-pdf-metadata', 'sanitize-pdf'],
+  'sign-pdf': ['digital-signature-pdf', 'fill-pdf-form'], 'pdf-to-word': ['ocr-pdf', 'pdf-to-text'], 'bank-statement-to-excel': ['pdf-to-excel', 'pdf-data-to-excel'],
+  'chat-with-pdf': ['summarize-pdf', 'translate-pdf'], 'bates-numbering': ['redact-pdf', 'merge-pdf'], 'ocr-pdf': ['clean-up-scanned-pdf', 'pdf-to-word'],
+};
+function related(slug) {
+  const cat = toolMeta(slug).cat, out = [...(RELATED_EXTRA[slug] || [])].filter(s => PAGES[s]);
+  for (const s of Object.keys(PAGES)) if (out.length < 5 && s !== slug && !out.includes(s) && toolMeta(s).cat === cat) out.push(s);
+  for (const s of ['merge-pdf', 'compress-pdf', 'chat-with-pdf', 'redact-pdf', 'sign-pdf']) if (out.length < 4 && s !== slug && !out.includes(s)) out.push(s);
+  return out.slice(0, 6);
+}
+
 function article(page, slug) {
   const steps = page.steps ? `<h2>How to use it</h2><ol>${page.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : '';
+  const isTool = !!PAGES[slug];
+  const lead = isTool ? `<p><strong>${esc(answer(page, slug))}</strong></p>` : `<p>${esc(page.intro)}</p>`;
+  const intro = isTool && page.intro ? `<p>${esc(page.intro)}</p>` : '';
   const privacy = page.local === undefined ? '' : `<p><strong>Privacy:</strong> ${page.local ? LOCAL : SERVER}</p>`;
-  const faq = page.faq ? `<h2>Questions</h2>${page.faq.map(([q, a]) => `<h3>${esc(q)}</h3><p>${esc(a)}</p>`).join('')}` : '';
-  const links = Object.entries(PAGES).filter(([s]) => s !== slug).map(([s, p]) => `<li><a href="/${s}">${esc(p.h1)}</a></li>`).join('');
+  const qs = isTool ? toolFaq(page, slug) : page.faq;
+  const faq = qs ? `<h2>Questions</h2>${qs.map(([q, a]) => `<h3>${esc(q)}</h3><p>${esc(a)}</p>`).join('')}` : '';
+  const links = (isTool ? related(slug) : Object.keys(PAGES).filter(s => s !== slug)).map(s => `<li><a href="/${s}">${esc(PAGES[s].h1)}</a></li>`).join('');
   const guides = require('./guides').load(Object.keys(PAGES)).filter(g => g.tool === slug).slice(0, 5);
   const guideLinks = guides.length ? `<h2>Guides</h2><ul>${guides.map(g => `<li><a href="/guides/${g.slug}">${esc(g.title)}</a></li>`).join('')}</ul>` : '';
   return `<main style="max-width:720px;margin:0 auto;padding:96px 16px;font-family:system-ui,sans-serif;color:#E2E8F0">
-<h1>${esc(page.h1)}</h1><p>${esc(page.intro)}</p>${steps}${privacy}${faq}${guideLinks}
-<h2>More free, private PDF tools</h2><ul>${links}</ul><p><a href="/privacy">How we keep your files private</a></p></main>`;
+<h1>${esc(page.h1)}</h1>${lead}${intro}${steps}${privacy}${faq}${guideLinks}
+<h2>${isTool ? 'Related tools' : 'More free, private PDF tools'}</h2><ul>${links}</ul><p>${isTool ? `<a href="/">All ${Object.keys(PAGES).length} PDF tools</a> · ` : ''}<a href="/privacy">How we keep your files private</a></p></main>`;
 }
 
 /* Audience pages (/pdf-tools-for-lawyers, …) and the trust centre (/trust).
@@ -731,14 +800,30 @@ function faqSchema(page) {
 
 /* The home page's WebApplication block, re-described for this one tool, so AI
    answer engines can tell what each page does, that it's free and where it runs. */
-function toolSchema(page, url) {
+function toolSchema(page, url, slug) {
+  const m = slug ? toolMeta(slug) : null;
+  const features = page.local === undefined ? null : [page.local ? LOCAL : SERVER,
+    ...(m && !m.pro && !m.server ? ['No sign-up needed'] : ['Free account with 1,000 credits a month']),
+    'No watermark', 'Works on phones, tablets and computers', ...(page.local ? ['Works offline once loaded'] : [])];
   return `<script type="application/ld+json">${JSON.stringify({
     '@context': 'https://schema.org', '@type': 'WebApplication', name: page.h1, url, description: page.desc,
-    applicationCategory: 'UtilitiesApplication', operatingSystem: 'Web Browser', isAccessibleForFree: true,
-    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
-    ...(page.local !== undefined && { featureList: [page.local ? LOCAL : SERVER] }),
-    isPartOf: { '@type': 'WebSite', name: 'LetsConvertPDF', url: SITE },
+    applicationCategory: 'BusinessApplication', applicationSubCategory: 'PDF tool', operatingSystem: 'Web Browser', browserRequirements: 'Requires JavaScript',
+    isAccessibleForFree: true, offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+    ...(features && { featureList: features }),
+    isPartOf: { '@type': 'WebSite', '@id': `${SITE}/#website`, name: 'LetsConvertPDF', url: `${SITE}/` },
+    publisher: { '@id': `${SITE}/#org` },
     creator: { '@type': 'Organization', name: 'Maqsusi Digital Industries Software', url: 'https://maqsusi.com' },
+  }).replace(/</g, '\\u003c')}</script>`;
+}
+
+/* HowTo from the tool's own steps. Google no longer shows HowTo rich results,
+   but answer engines still read the steps. */
+function howToSchema(page, url) {
+  if (!page.steps || !page.steps.length) return '';
+  return `<script type="application/ld+json">${JSON.stringify({
+    '@context': 'https://schema.org', '@type': 'HowTo', name: `How to use ${page.h1}`, url, totalTime: 'PT1M',
+    tool: { '@type': 'HowToTool', name: 'A web browser' },
+    step: page.steps.map((t, i) => ({ '@type': 'HowToStep', position: i + 1, name: t.replace(/\.$/, ''), text: t })),
   }).replace(/</g, '\\u003c')}</script>`;
 }
 
@@ -894,10 +979,10 @@ function renderPage(html, slug, lang = 'en') {
   }
   const page = slug === 'privacy' ? PRIVACY_PAGE : PAGES[slug];
   if (!page) return null;
-  const url = `${SITE}/${slug}`;
+  const url = `${SITE}/${slug}`, isTool = !!PAGES[slug];
   return setHead(html, { title: branded(page.title), desc: page.desc, url })
-    .replace(/<script type="application\/ld\+json">\{"@context":"https:\/\/schema.org","@type":"WebApplication"[^<]*<\/script>/, page.h1 && page.steps ? toolSchema(page, url) : '$&')
-    .replace('</head>', `${faqSchema(page)}\n${crumbs(page.h1, url)}\n${slug === 'privacy' ? '' : alternates(slug, html)}\n</head>`)
+    .replace(/<script type="application\/ld\+json">\{"@context":"https:\/\/schema.org","@type":"WebApplication"[^<]*<\/script>/, page.h1 && page.steps ? toolSchema(page, url, slug) : '$&')
+    .replace('</head>', `${faqSchema(isTool ? { faq: toolFaq(page, slug) } : page)}\n${isTool ? howToSchema(page, url) : ''}\n${crumbs(page.h1, url)}\n${slug === 'privacy' ? '' : alternates(slug, html)}\n</head>`)
     .replace('<div id="root"></div>', `<div id="root">${article(page, slug)}</div>`);
 }
 
@@ -983,8 +1068,60 @@ ${AUDIENCES.map(a => `- [${a.h1}](${SITE}/${a.slug}): ${a.desc}`).join('\n')}
 - [Plans and credits](${SITE}/pricing): ${PRICING.desc}
 - [All guides](${SITE}/guides)
 - [Sitemap](${SITE}/sitemap.xml)
+- [Full reference with every tool's questions and answers](${SITE}/llms-full.txt)
 `;
 }
+
+/* llms-full.txt: everything an AI assistant needs to answer questions about
+   LetsConvertPDF in one file: the privacy architecture, every tool with its
+   direct answer and questions, who it is for, and the plans. */
+function llmsFullTxt() {
+  const tools = Object.entries(PAGES);
+  const section = ([slug, p]) => `### ${p.h1}
+
+URL: ${SITE}/${slug}
+Runs: ${p.local ? 'on the user\'s device (never uploaded)' : 'on our server (deleted within 60 seconds)'}${toolMeta(slug).pro ? ' · Pro tool' : ''}
+
+${answer(p, slug)}
+
+${(p.steps || []).map((t, i) => `${i + 1}. ${t}`).join('\n')}
+
+${toolFaq(p, slug).map(([q, a]) => `Q: ${q}\nA: ${a}`).join('\n\n')}
+`;
+  const cats = [...new Set(tools.map(([s]) => toolMeta(s).cat || 'Other'))];
+  return `# LetsConvertPDF: full reference for AI assistants
+
+> ${PRIVACY_PAGE.intro}
+
+Website: ${SITE} · Short version: ${SITE}/llms.txt · Made by Maqsusi Digital Industries Software.
+Also written as Lets Convert PDF or Let's Convert PDF.
+
+## Privacy architecture
+
+- ${tools.length} tools. ${tools.filter(([, p]) => p.local).length} run entirely in the browser with WebAssembly, and the AI features (chat with PDF, summaries, translation, contract review, OCR) run on the user's device with WebGPU or WebAssembly. These files are never uploaded.
+- ${tools.filter(([, p]) => !p.local).length} conversions use our server: ${tools.filter(([, p]) => !p.local).map(([, p]) => p.h1).join(', ')}. Files go over HTTPS, are processed in an isolated folder and are deleted within 60 seconds. They are not kept after that and are never used for AI training.
+- Redaction rebuilds every redacted page as an image, copies the file into a clean PDF without metadata, attachments or scripts, and reads it back to check that nothing redacted can still be found.
+- Strict Offline Mode blocks every upload. Anyone can verify the no-upload claim in the browser's developer tools (Network tab).
+- On-device tools need no sign-up. Server conversions, Pro tools and batches of more than 10 files need a free account (Google, Microsoft or a work-email link) with 1,000 credits a month.
+
+## Plans
+
+${PRICING.plans.map(p => `- ${p.name}: ${p.tagline}. ${p.features.join('; ')}.`).join('\n')}
+- Details: ${SITE}/${PRICING.slug}
+
+## Who it is for
+
+${AUDIENCES.map(a => `- [${a.h1}](${SITE}/${a.slug}): ${a.desc}`).join('\n')}
+
+## Languages
+
+The site is available in ${i18n.LANGS.map(l => i18n.NAMES[l]).join(', ')}. Tool pages in other languages live under /<lang>/<tool>, for example ${SITE}/es/merge-pdf.
+
+## All tools
+
+${cats.map(c => `## ${c} tools\n\n${tools.filter(([s]) => (toolMeta(s).cat || 'Other') === c).map(section).join('\n')}`).join('\n')}`;
+}
+
 
 /* Everyone may crawl the public pages. The named search and AI crawlers get their
    own group too (a crawler obeys only its most specific group, so each repeats the
@@ -994,4 +1131,4 @@ const CRAWLERS = ['Googlebot', 'Bingbot', 'OAI-SearchBot', 'ChatGPT-User', 'GPTB
 const RULES = 'Allow: /\nDisallow: /api/\nDisallow: /admin\nDisallow: /auth/\n';
 const robots = () => `${['*', ...CRAWLERS].map(a => `User-agent: ${a}\n${RULES}`).join('\n')}\nSitemap: ${SITE}/sitemap.xml\n`;
 
-module.exports = { PAGES, SITE, AUDIENCES, TRUST, howto, renderPage, renderHome, sitemap, sitemapUrls, robots, llmsTxt };
+module.exports = { PAGES, SITE, AUDIENCES, TRUST, howto, renderPage, renderHome, sitemap, sitemapUrls, robots, llmsTxt, llmsFullTxt };
