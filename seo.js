@@ -1131,7 +1131,7 @@ Also written as Lets Convert PDF or Let's Convert PDF.
 
 ## Plans
 
-${PRICING.plans.map(p => `- ${p.name}: ${p.tagline}. ${p.features.join('; ')}.`).join('\n')}
+${PRICING.plans.map(p => `- ${p.name}${p.id === 'pro' ? ` (${proPriceText(false)})` : ''}: ${p.tagline}. ${(p.groups ? p.groups.flatMap(([t, l]) => t ? l.map(f => `${f} (${t.toLowerCase()})`) : l) : p.features).join('; ')}.`).join('\n')}
 - Details: ${SITE}/${PRICING.slug}
 
 ## Who it is for
