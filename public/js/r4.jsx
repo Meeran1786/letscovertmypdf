@@ -524,14 +524,28 @@ function R4MetaPanel({ file, config, set }) {
   </div>;
 }
 const r4note = t => <p className="text-sm" style={r4muted}>{t}</p>;
+/* Tools with nothing to set: one line of explanation instead of a panel. */
+const R4_NOTES = {
+  removeblank: 'We check every page on your device and remove the ones with no visible content. Pages with only a faint mark are kept.',
+  reverse: 'The last page becomes the first. Handy for documents scanned back to front.',
+  booklet: 'Pages are reordered and placed two per sheet so you can print double-sided (flip on the short edge), fold, and staple a booklet. Blank pages are added to make a multiple of four.',
+  removeannots: 'Removes comments, highlights, sticky notes, drawings and stamps. Fillable form fields are kept.',
+  removemeta: 'Removes the author, title, subject, keywords, the app that made the file, the dates, and hidden XMP metadata. The pages are not changed.',
+  sanitize: 'Removes anything that can run or hide inside a PDF: JavaScript, auto-open actions, launch and submit actions, embedded files, XFA scripts and metadata. Use it before you share a file or open one you don\'t trust.',
+  pdf2text: 'Saves all the text as a plain .txt file, page by page. For scans, run OCR PDF first.',
+  pdf2md: 'Converts the text to Markdown with headings, lists and paragraphs. Good for notes apps, docs sites and AI tools.',
+  extractimages: 'Saves every photo and picture inside the PDF as a PNG, at the resolution it was stored. Tiny icons are skipped.',
+  greyscale: 'Every page is turned into shades of grey, which is good for printing and smaller scans. Pages become images, so run OCR PDF afterwards if you need to search the text.',
+  txt2pdf: 'Your text is laid out on A4 pages with word wrap. Code and log files use a fixed-width font.',
+  md2pdf: 'Headings, lists, quotes and code blocks are laid out on A4 pages.',
+  svg2pdf: 'Each SVG becomes one page at its own size, drawn at high resolution.',
+  linearize: 'Reorganises the file so a browser can show the first page while the rest downloads. Also called "fast web view".',
+};
 const R4_PANELS = {
   extractpages: ({ config, set, file }) => <div className="space-y-2"><R4Field label="Pages to keep" ph="e.g. 1-3, 5, 8-" value={config.pages} onChange={v => set(c => ({ ...c, pages: v }))} hint="Pages come out in the order you type them."/><R4PageCount file={file}/></div>,
   delete: ({ config, set, file }) => <div className="space-y-2"><R4Field label="Pages to delete" ph="e.g. 2, 4-6" value={config.pages} onChange={v => set(c => ({ ...c, pages: v }))}/><R4PageCount file={file}/></div>,
-  removeblank: () => r4note('We check every page on your device and remove the ones with no visible content. Pages with only a faint mark are kept.'),
   addblank: ({ config, set, file }) => <div className="space-y-3"><div className="grid grid-cols-2 gap-3"><R4Field label="Insert after page (0 = at the start)" type="number" ph="0" value={config.after} onChange={v => set(c => ({ ...c, after: v }))}/><R4Field label="How many blank pages" type="number" ph="1" value={config.count} onChange={v => set(c => ({ ...c, count: v }))}/></div><R4PageCount file={file}/></div>,
-  reverse: () => r4note('The last page becomes the first. Handy for documents scanned back to front.'),
   nup: ({ config, set }) => <div><label className="block text-xs font-medium mb-2" style={r4muted}>Pages per sheet</label><R4Choice options={[[2, '2'], [4, '4'], [6, '6'], [9, '9']]} value={config.perSheet || 2} onChange={v => set(c => ({ ...c, perSheet: v }))}/></div>,
-  booklet: () => r4note('Pages are reordered and placed two per sheet so you can print double-sided (flip on the short edge), fold, and staple a booklet. Blank pages are added to make a multiple of four.'),
   alternate: ({ config, set }) => <div className="space-y-2">{r4note('Pages are mixed one at a time: page 1 of the first file, page 1 of the second, then page 2 of each, and so on.')}<label className="flex items-center gap-2 text-sm" style={{ color: 'var(--text)' }}><input type="checkbox" checked={!!config.reverseSecond} onChange={e => set(c => ({ ...c, reverseSecond: e.target.checked }))}/> Reverse the second file (for back sides scanned last-to-first)</label></div>,
   headerfooter: ({ config, set }) => {
     const f = (k, l) => <R4Field label={l} value={config[k]} onChange={v => set(c => ({ ...c, [k]: v }))}/>;
@@ -543,18 +557,7 @@ const R4_PANELS = {
       <p className="text-xs" style={r4muted}>Use {'{page}'}, {'{total}'}, {'{date}'} and {'{file}'}. For example: Page {'{page}'} of {'{total}'}.</p>
     </div>;
   },
-  removeannots: () => r4note('Removes comments, highlights, sticky notes, drawings and stamps. Fillable form fields are kept.'),
   metadata: ({ file, config, set }) => file ? <R4MetaPanel file={file} config={config} set={set}/> : null,
-  removemeta: () => r4note('Removes the author, title, subject, keywords, the app that made the file, the dates, and hidden XMP metadata. The pages are not changed.'),
-  sanitize: () => r4note('Removes anything that can run or hide inside a PDF: JavaScript, auto-open actions, launch and submit actions, embedded files, XFA scripts and metadata. Use it before you share a file or open one you don\'t trust.'),
-  pdf2text: () => r4note('Saves all the text as a plain .txt file, page by page. For scans, run OCR PDF first.'),
-  pdf2md: () => r4note('Converts the text to Markdown with headings, lists and paragraphs. Good for notes apps, docs sites and AI tools.'),
-  extractimages: () => r4note('Saves every photo and picture inside the PDF as a PNG, at the resolution it was stored. Tiny icons are skipped.'),
   pdf2webp: ({ config, set }) => <div><label className="block text-xs font-medium mb-2" style={r4muted}>Quality</label><R4Choice options={[[1, 'Small'], [2, 'Standard'], [3, 'High']]} value={config.scale || 2} onChange={v => set(c => ({ ...c, scale: v }))}/></div>,
-  greyscale: () => r4note('Every page is turned into shades of grey, which is good for printing and smaller scans. Pages become images, so run OCR PDF afterwards if you need to search the text.'),
-  txt2pdf: () => r4note('Your text is laid out on A4 pages with word wrap. Code and log files use a fixed-width font.'),
-  md2pdf: () => r4note('Headings, lists, quotes and code blocks are laid out on A4 pages.'),
-  svg2pdf: () => r4note('Each SVG becomes one page at its own size, drawn at high resolution.'),
   resize: ({ config, set }) => <div className="space-y-2"><label className="block text-xs font-medium mb-1" style={r4muted}>New page size</label><R4Choice options={Object.keys(PAPER).map(k => [k, k])} value={config.paper || 'A4'} onChange={v => set(c => ({ ...c, paper: v }))}/>{r4note('Each page is scaled to fit and centred. Landscape pages stay landscape.')}</div>,
-  linearize: () => r4note('Reorganises the file so a browser can show the first page while the rest downloads. Also called "fast web view".'),
 };
