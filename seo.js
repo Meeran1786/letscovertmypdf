@@ -437,10 +437,11 @@ const PAGES = {
     h1: 'Automate your PDF routine',
     desc: 'Chain PDF tools into one-click workflows and run them on many files at once, all on your device. Free.',
     intro: 'Build a workflow such as "redact, watermark, then password-protect", save it, and run it on a whole batch of files in one go. Every step runs in your browser.',
-    steps: ['Choose your PDFs.', 'Pick a preset or build your own list of steps.', 'Run it and download the results.'],
+    steps: ['Choose your PDFs.', 'Pick a template or build your own list of steps.', 'Run it and download the results.'],
     faq: [
-      ['Which steps can I use?', 'Compress, rotate, watermark, page numbers or Bates, flatten, OCR, smart redact, repair, crop and password-protect.'],
-      ['Are my saved workflows private?', 'Yes. They are stored in your browser. Passwords are never saved.'],
+      ['Which steps can I use?', 'Compress, rotate, watermark, page numbers or Bates, flatten, OCR, scan cleanup, smart redact, remove metadata, sanitize, repair, crop, password-protect and more. A workflow can also end in one Excel workbook.'],
+      ['Are there ready-made workflows?', 'Yes. Client Audit Pack, KYC Scan Cleanup, Legal Discovery Pack, Finance Batch and Safe External Share are ready to run, or build your own.'],
+      ['Are my saved workflows private?', 'Yes. Your account keeps only the list of steps, never your files or passwords. Running a saved workflow uses credits; templates are free.'],
     ],
     local: true,
   },
@@ -752,7 +753,7 @@ function article(page, slug) {
 
 /* Audience pages (/pdf-tools-for-lawyers, …) and the trust centre (/trust).
    Their text lives in public/js/audiences.js, which the app also reads. */
-const { AUDIENCES, TRUST, PRICING } = require('./public/js/audiences.js');
+const { AUDIENCES, TRUST, PRICING, PRO_PRICE, proPriceText } = require('./public/js/audiences.js');
 const AUD = Object.fromEntries(AUDIENCES.map(a => [a.slug, a]));
 const MAIN = '<main style="max-width:720px;margin:0 auto;padding:96px 16px;font-family:system-ui,sans-serif;color:#E2E8F0">';
 const faqHtml = page => page.faq ? `<h2>Questions</h2>${page.faq.map(([q, a]) => `<h3>${esc(q)}</h3><p>${esc(a)}</p>`).join('')}` : '';
@@ -775,7 +776,7 @@ function trustArticle() {
 
 function pricingArticle() {
   return `${MAIN}
-<h1>${esc(PRICING.h1)}</h1><p>${esc(PRICING.intro)}</p>${PRICING.plans.map(p => `<h2>${esc(p.name)}: ${esc(p.tagline)}</h2><ul>${p.features.map(f => `<li>${esc(f)}</li>`).join('')}</ul>`).join('')}
+<h1>${esc(PRICING.h1)}</h1><p>${esc(PRICING.intro)}</p>${PRICING.plans.map(p => `<h2>${esc(p.name)}: ${esc(p.tagline)}</h2>${p.id === 'pro' ? `<p>${esc(proPriceText(false))}, or ${esc(proPriceText(true))}</p>` : ''}${(p.groups || [['', p.features]]).map(([t, list]) => `${t ? `<h3>${esc(t)}</h3>` : ''}<ul>${list.map(f => `<li>${esc(f)}</li>`).join('')}</ul>`).join('')}`).join('')}
 <h2>What a use costs</h2><ul>${PRICING.costs.map(([n, c, d]) => `<li><strong>${esc(n)}: ${esc(c)}</strong>. ${esc(d)}</li>`).join('')}</ul>
 ${faqHtml(PRICING)}<p><a href="/trust">Trust and security</a> · <a href="/privacy">How we keep your files private</a></p></main>`;
 }
@@ -940,7 +941,7 @@ function setHead(html, { title, desc, url }) {
 
 const HOME_FAQ = [
   ['What is LetsConvertPDF?', 'LetsConvertPDF (also written Lets Convert PDF) is a set of private PDF tools and on-device AI that run in your web browser. Most tools process files on your own device, so your documents are never uploaded.'],
-  ['Is LetsConvertPDF free?', 'Yes. Every tool that runs on your device, including the AI tools, is free with no sign-up and no watermarks. Conversions on our server (Word, Excel, PowerPoint, PDF/A, HTML) and batches of more than 10 files need a free account, which gets 1,000 credits every month. Pro and Business plans are on the pricing page.'],
+  ['Is LetsConvertPDF free?', 'Yes. Standard on-device tools, including chat, summaries and OCR, are free with no sign-up and no watermarks. Pro on-device AI (Bank Statement to Excel and Cross-check Documents), conversions on our server (Word, Excel, PowerPoint, PDF/A, HTML) and batches of more than 10 files need a free account, which gets 1,000 credits every month. Pro and Business plans are on the pricing page.'],
   ['Are my files uploaded?', 'Most tools, including all AI features, run inside your browser and never upload your file. Word, Excel, PowerPoint, PDF/A and HTML conversions use our server, and those files are deleted within 60 seconds.'],
   ['Does it work on a phone?', 'Yes. It works in any modern browser on phones, tablets and computers, and can be installed as an app.'],
 ];
@@ -1063,7 +1064,7 @@ function llmsTxt() {
   const local = Object.entries(PAGES).filter(([, p]) => p.local), server = Object.entries(PAGES).filter(([, p]) => !p.local);
   return `# LetsConvertPDF
 
-> Private PDF tools that run in your web browser. Most tools, including all AI features (chat with a PDF, summaries, translation, contract review), process files on the user's own device, so the files are never uploaded. On-device tools are free with no sign-up. Server conversions and batches of more than 10 files need a free account (Google, Microsoft or a work-email link), which gets 1,000 credits every month; Pro has 10,000 credits a month and Business is unlimited (see /pricing). There are no watermarks. A Strict Offline Mode blocks every upload.
+> Private PDF tools that run in your web browser. Most tools, including all AI features (chat with a PDF, summaries, translation, contract review), process files on the user's own device, so the files are never uploaded. Standard on-device tools are free with no sign-up. Pro on-device AI (Bank Statement to Excel, Cross-check Documents), server conversions and batches of more than 10 files need a free account (Google, Microsoft or a work-email link), which gets 1,000 credits every month; Pro has 10,000 credits a month and Business is unlimited (see /pricing). There are no watermarks. A Strict Offline Mode blocks every upload.
 
 - Private by design: ${PRIVACY_PAGE.intro}
 - Works on phones, tablets and computers in any modern browser, and can be installed as an app.
@@ -1164,4 +1165,4 @@ const CRAWLERS = ['Googlebot', 'Bingbot', 'OAI-SearchBot', 'ChatGPT-User', 'GPTB
 const RULES = 'Allow: /\nDisallow: /api/\nDisallow: /admin\nDisallow: /auth/\n';
 const robots = () => `${['*', ...CRAWLERS].map(a => `User-agent: ${a}\n${RULES}`).join('\n')}\nSitemap: ${SITE}/sitemap.xml\n`;
 
-module.exports = { PAGES, SITE, AUDIENCES, TRUST, howto, renderPage, renderHome, sitemap, sitemapUrls, robots, llmsTxt, llmsFullTxt };
+module.exports = { PRO_PRICE, proPriceText, PAGES, SITE, AUDIENCES, TRUST, howto, renderPage, renderHome, sitemap, sitemapUrls, robots, llmsTxt, llmsFullTxt };

@@ -17,7 +17,7 @@ function PrivacyBadge({ tool, compact }) {
   return (
     <span className={`inline-flex items-center gap-1.5 rounded-full ${compact?'text-[10px] px-2 py-0.5':'text-xs px-3 py-1.5'}`} style={style}
       title={local ? 'This tool runs entirely in your browser.' : 'Office formats need a server converter. Files are deleted right after.'}>
-      <Ic n={local ? 'lock' : 'protect'} sz={compact ? 10 : 13}/>{text}
+      <Ic n={local ? 'lock' : 'protect'} sz={compact ? 10 : 13}/>{text}{compact && accessNote(tool) && ` · ${accessNote(tool)}`}
     </span>
   );
 }
@@ -565,7 +565,7 @@ function PrivacyPage({ onTool }) {
         </div>
         <div className="card p-5 space-y-2">
           <h2 className="font-bold" style={{color:'var(--text)'}}>Check it yourself</h2>
-          <p className="text-sm" style={{color:'var(--muted)'}}>Open your browser's developer tools, go to the Network tab, and use any green-badged tool. You will see no upload. The only request a green-badged tool makes is a tiny one to pay its credits: it carries the tool's name and the number of files, nothing else.</p>
+          <p className="text-sm" style={{color:'var(--muted)'}}>Open your browser's developer tools, go to the Network tab, and use any green-badged tool. You will see no upload. Pro AI tools and batches of more than 10 files send one tiny request to pay their credits: it carries the tool's name, the number of files and the size of the largest one, nothing else.</p>
         </div>
         <div className="grid md:grid-cols-2 gap-4">
           <div className="card p-4"><h2 className="font-bold text-sm mb-2 px-3" style={{color:'var(--text)'}}>Runs on your device ({local.length})</h2>{local.map(t => <Row key={t.id} t={t}/>)}</div>
@@ -575,7 +575,7 @@ function PrivacyPage({ onTool }) {
         <div className="card p-5 space-y-2">
           <h2 className="font-bold" style={{color:'var(--text)'}}>What we do store</h2>
           <ul className="text-sm list-disc pl-5 space-y-1" style={{color:'var(--muted)'}}>
-            <li>If you create an account: your name and email from Google, Microsoft or your email link. We never see or store a password. On-device tools need no account at all.</li>
+            <li>If you create an account: your name and email from Google, Microsoft or your email link. We never see or store a password. Standard on-device tools need no account at all.</li>
             <li>Your credit balance, and a log of each use: which tool, when, how many files and the credits it cost. Never the file, its name or its contents.</li>
             <li>Your saved signature and theme choice stay in your own browser's storage, never on our servers.</li>
           </ul>

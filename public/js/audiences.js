@@ -26,7 +26,7 @@
       ],
       tools: ['summarize-pdf', 'chat-with-pdf', 'read-pdf-aloud', 'ocr-pdf', 'merge-pdf', 'compress-pdf', 'jpg-to-pdf', 'translate-pdf'],
       faq: [
-        ['Is there a student plan?', 'Every tool that runs on your device is free for everyone, with no sign-up. A free account adds 1,000 credits a month for Word, Excel and PowerPoint conversions.'],
+        ['Is there a student plan?', 'Standard on-device tools are free for everyone, with no sign-up. A free account adds 1,000 credits a month for Pro AI tools and for Word, Excel and PowerPoint conversions.'],
         ['Will my essay be uploaded or used to train an AI?', 'No. Summaries and chat run on your own device. Your file never reaches our servers, so it cannot be stored or used for training.'],
       ],
     },
@@ -44,7 +44,7 @@
       tools: ['fill-pdf-form', 'sign-pdf', 'redact-pdf', 'protect-pdf', 'compress-pdf', 'jpg-to-pdf', 'split-pdf', 'remove-pdf-metadata'],
       faq: [
         ['Is it safe to use for my ID or bank statement?', 'Tools with a green "On your device" badge never upload your file. Only the Word, Excel, PowerPoint, PDF/A and HTML converters use our server, and they delete files within 60 seconds.'],
-        ['Do I need to install anything?', 'No. It works in any modern browser on a phone, tablet or computer, and you can install it as an app. No sign-up is needed for on-device tools.'],
+        ['Do I need to install anything?', 'No. It works in any modern browser on a phone, tablet or computer, and you can install it as an app. No sign-up is needed for standard on-device tools.'],
       ],
     },
     {
@@ -60,7 +60,7 @@
       ],
       tools: ['pdf-data-to-excel', 'cross-check-documents', 'review-contract', 'sign-pdf', 'watermark-pdf', 'compress-pdf', 'pdf-to-word', 'pdf-workflows'],
       faq: [
-        ['Can my whole team use it?', 'Yes. On-device tools need no account. For server conversions each person signs in with Google, Microsoft or their work email. For unlimited use and team seats, see the Business plan on our Plans page.'],
+        ['Can my whole team use it?', 'Yes. Standard on-device tools need no account. For Pro AI tools and server conversions each person signs in with Google, Microsoft or their work email. For unlimited use and team seats, see the Business plan on our Plans page.'],
         ['Does it work with Google Workspace or Microsoft 365?', 'Yes. You can sign in with Google (including Google Workspace), Microsoft (including Microsoft 365 work accounts) or a link sent to your work email.'],
       ],
     },
@@ -144,7 +144,7 @@
     today: [
       ['lock', 'Most files never leave your device', 'Most of our tools, including every AI feature, run inside your browser. There is no upload, so there is no copy of your file on our servers.'],
       ['clock', 'No file retention', 'Office-format, PDF/A and HTML conversions run on our server over HTTPS, in a separate folder for each job. The upload is deleted as soon as the job ends and the result within 60 seconds.'],
-      ['google', 'Verified sign-in, no passwords', 'Accounts sign in with Google, Microsoft or a one-time email link. We never see or store a password, and every server use is tied to a real, verified account. On-device tools need no account.'],
+      ['google', 'Verified sign-in, no passwords', 'Accounts sign in with Google, Microsoft or a one-time email link. We never see or store a password, and every server use is tied to a real, verified account. Standard on-device tools need no account.'],
       ['eye', 'No file contents in our records', 'We record which tool was used, when, how many files and the credits it cost. Never the file, its name or its contents.'],
       ['protect', 'Hardened website', 'HTTPS everywhere, a strict Content Security Policy and other security headers, and rate limits against abuse and brute force.'],
       ['sparkle', 'Private AI', 'The AI model is downloaded once from Hugging Face\'s public library and runs on your device. Your document text is never sent to an AI provider.'],
@@ -163,36 +163,57 @@
     ],
   };
 
+  /* What Pro costs: the one place to change it. To change it without touching
+     code, set PRO_PRICE_MONTHLY, PRO_PRICE_ANNUAL (per month, billed yearly)
+     and PRO_PRICE_CURRENCY in .env; the server passes them to the page. */
+  const PRO_PRICE = { currency: '$', monthly: 9, annual: 7 };
+  if (typeof process !== 'undefined' && process.env) {
+    const n = v => (v && Number(v) > 0 ? Number(v) : null);
+    PRO_PRICE.monthly = n(process.env.PRO_PRICE_MONTHLY) || PRO_PRICE.monthly;
+    PRO_PRICE.annual = n(process.env.PRO_PRICE_ANNUAL) || PRO_PRICE.annual;
+    PRO_PRICE.currency = process.env.PRO_PRICE_CURRENCY || PRO_PRICE.currency;
+  } else if (root.LCP_PRO_PRICE) Object.assign(PRO_PRICE, root.LCP_PRO_PRICE);
+  const cash = n => PRO_PRICE.currency + (Number.isInteger(n) ? n : n.toFixed(2));
+  // Rounded down to the nearest 5%, so the badge never promises more than the real saving.
+  PRO_PRICE.save = Math.max(0, Math.floor((1 - PRO_PRICE.annual / PRO_PRICE.monthly) * 20 + 1e-9) * 5);
+  PRO_PRICE.year = Math.round(PRO_PRICE.annual * 1200) / 100;
+  const proPriceText = annual => annual ? `${cash(PRO_PRICE.annual)}/month, billed annually (${cash(PRO_PRICE.year)} a year)` : `${cash(PRO_PRICE.monthly)}/month`;
+
   /* Plans (/pricing). Numbers match the server defaults; an admin can change
      the live numbers on /admin, so keep this text in step if they do. */
   const PRICING = {
     slug: 'pricing',
     title: 'Plans & Credits — Free, Pro and Business | LetsConvertPDF',
     h1: 'Plans and credits',
-    desc: 'Free: every on-device tool with no sign-up, plus 1,000 credits a month for server conversions. Pro: 10,000 credits a month and bigger files. Business: unlimited use, team seats and an audit log for banks, CAs and auditors.',
-    intro: 'Every tool that runs on your device is free, with no sign-up and no credits. Credits pay for conversions on our server and for batches of more than 10 files. A free account gets 1,000 credits each month. Upgrade when you need more.',
+    desc: 'Free: standard on-device tools with no sign-up, plus 1,000 credits a month for Pro AI and server conversions. Pro: 10,000 credits a month and bigger files. Business: unlimited use, team seats and an audit log for banks, CAs and auditors.',
+    intro: 'Standard on-device tools are free, with no sign-up and no credits. Pro on-device AI, server conversions and big batches need an account and use credits. A free account gets 1,000 credits each month. Upgrade when you need more.',
     plans: [
       { id: 'free', name: 'Free', price: 'Free', tagline: 'For students and occasional use',
-        features: ['All on-device tools and AI, free with no sign-up', '1,000 credits a month for server conversions', 'Batches of up to 10 files without an account', 'Server files up to 25 MB', 'Credits reset on the 1st, no rollover'] },
-      { id: 'pro', name: 'Pro', price: 'Ask us', tagline: 'For freelancers and power users', highlight: true,
-        features: ['10,000 credits every month', 'Files up to 200 MB', 'Batch processing and workflows on many files', 'Everything in Free', 'Invoice on request'] },
+        groups: [
+          ['Without an account', ['Standard on-device tools: merge, compress, sign, OCR, chat and more', 'Batches of up to 10 files', 'Workflow templates']],
+          ['With a free account', ['1,000 credits a month, reset on the 1st, no rollover', 'Pro on-device AI: Bank Statement to Excel, Cross-check Documents', 'Server conversions and saved workflows', 'Files up to 25 MB in credit-based tools']],
+        ] },
+      { id: 'pro', name: 'Pro', price: PRO_PRICE, tagline: 'For freelancers and power users', highlight: true,
+        features: ['Everything in Free', '10,000 credits every month', 'Room for about 400 Pro on-device AI runs or 1,000 server conversions', 'Files up to 200 MB in credit-based tools', 'Big batches and saved workflows'] },
       { id: 'business', name: 'Business', price: 'Custom', tagline: 'For banks, CAs, accountants and auditors',
         features: ['Unlimited use for every seat', 'Files up to 500 MB', 'Team seats for your Google or Microsoft 365 domain', 'Usage audit log without file contents', 'Invoice and a named contact'] },
     ],
     costs: [
-      ['On-device tools', 'Free', 'Merge, split, compress, sign, OCR, chat with PDF and every other tool with the green lock. No sign-up.'],
+      ['Standard on-device tools', 'Free', 'Merge, split, compress, sign, OCR, chat with PDF and every other tool marked "On device" on its own. No sign-up.'],
+      ['Pro on-device AI', '25 credits', 'Bank Statement to Excel and Cross-check Documents. Still on your device and never uploaded, but they need an account.'],
       ['Server conversions', '10 credits', 'Word, Excel, PowerPoint, PDF/A and HTML conversions, which run on our server.'],
       ['Big batches', 'Per file', 'Running an on-device tool on more than 10 files at once uses credits for each file.'],
+      ['Saved workflows', '10 credits', 'Running a workflow saved to your account. Templates and workflows you build on the spot are free.'],
     ],
     faq: [
       ['Do unused credits roll over?', 'No. Your balance resets to your plan\'s monthly credits on the 1st of each month.'],
-      ['When do I need to sign in?', 'Only for conversions on our server, batches of more than 10 files and paid plans. Everything that runs on your device is free without an account. You can sign in with Google, Microsoft or a link sent to your email.'],
-      ['How do I pay for Pro or Business?', 'Send a request from this page. We reply with an invoice and switch your plan on. Online card payment is coming later.'],
+      ['When do I need to sign in?', 'For Pro on-device AI (Bank Statement to Excel and Cross-check Documents), conversions on our server, batches of more than 10 files, saved workflows and paid plans. Standard on-device tools are free without an account. You can sign in with Google, Microsoft or a link sent to your email.'],
+      ['How do I pay for Pro or Business?', 'Choose Upgrade to Pro on this page and confirm monthly or annual. We email you an invoice and switch your plan on once it is paid. For Business, talk to us and we send a quote. Online card payment is coming later.'],
       ['What happens when I run out?', 'Tools stop until your credits reset on the 1st, or until you upgrade. Nothing you made is lost.'],
     ],
   };
 
-  const out = { GROUPS, AUDIENCES, TRUST, PRICING };
+  const out = { GROUPS, AUDIENCES, TRUST, PRICING, PRO_PRICE, proPriceText };
   if (typeof module !== 'undefined' && module.exports) module.exports = out;
-  else { root.LCP_AUDIENCES = AUDIENCES; root.LCP_GROUPS = GROUPS; root.LCP_TRUST = TRUST; root.LCP_PRICING = PRICING; }
+  else { root.LCP_AUDIENCES = AUDIENCES; root.LCP_GROUPS = GROUPS; root.LCP_TRUST = TRUST; root.LCP_PRICING = PRICING; root.LCP_PRO_PRICE_TEXT = proPriceText; }
 })(typeof window !== 'undefined' ? window : globalThis);

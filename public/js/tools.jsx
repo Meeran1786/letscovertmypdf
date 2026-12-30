@@ -9,7 +9,7 @@ const hexRgb = (h = '#000000') => PDFLib.rgb(parseInt(h.slice(1, 3), 16) / 255, 
 
 /** Tools that take one PDF in and give one PDF out: these can run in a batch
  *  and be chained in a workflow. */
-const CHAINABLE = ['compress','rotate','watermark','pagenumbers','flatten','ocr','protect','unlock','repair','crop','redact','removeblank','reverse','removeannots','removemeta','sanitize','greyscale','linearize','resize'];
+const CHAINABLE = ['compress','rotate','watermark','pagenumbers','flatten','ocr','protect','unlock','repair','crop','redact','removeblank','reverse','removeannots','removemeta','sanitize','greyscale','linearize','resize','cleanscan'];
 
 /** Runs one on-device tool. Returns { bytes, name, note } for a single PDF,
  *  or { items, note } for several output files. */
@@ -773,7 +773,54 @@ function PageNumbersPanel({ config, set }) {
 }
 
 /* ══════════════ Workflows ══════════════ */
-const STEP_LABELS = { compress:'Compress', rotate:'Rotate', watermark:'Watermark', pagenumbers:'Page numbers', flatten:'Flatten forms', ocr:'OCR (make searchable)', protect:'Password-protect', repair:'Repair', crop:'Crop margins', redact:'Smart redact', removeblank:'Remove blank pages', reverse:'Reverse pages', removeannots:'Remove annotations', removemeta:'Remove metadata', sanitize:'Sanitize', greyscale:'Greyscale', linearize:'Fast web view', resize:'Resize to A4' };
+const STEP_LABELS = { compress:'Compress', rotate:'Rotate', watermark:'Watermark', pagenumbers:'Page numbers', flatten:'Flatten forms', ocr:'OCR (make searchable)', protect:'Password-protect', repair:'Repair', crop:'Crop margins', redact:'Smart redact', removeblank:'Remove blank pages', reverse:'Reverse pages', removeannots:'Remove annotations', removemeta:'Remove metadata', sanitize:'Sanitize', greyscale:'Greyscale', linearize:'Fast web view', resize:'Resize to A4', cleanscan:'Deskew & clean up', toexcel:'Export to Excel' };
+/* The ready-made pipelines on the Workflows tab. `flow` in the address
+   (/pdf-workflows?flow=kyc) opens one directly. */
+const FLOW_TEMPLATES = [
+  { id: 'audit', icon: 'archive', name: 'Client Audit Pack', desc: 'One numbered, compact and locked PDF from a pile of client papers.', merge: true,
+    steps: [{ op:'pagenumbers' }, { op:'compress', level:'recommended' }, { op:'protect', password:'' }] },
+  { id: 'kyc', icon: 'sparkle', name: 'KYC Scan Cleanup', desc: 'Straighten and whiten ID and address scans, then make them searchable.',
+    steps: [{ op:'cleanscan' }, { op:'ocr' }, { op:'compress', level:'low' }] },
+  { id: 'legal', icon: 'review', name: 'Legal Discovery Pack', desc: 'Black out personal data, add running Bates numbers and lock form fields.',
+    steps: [{ op:'redact' }, { op:'pagenumbers', bates:true, prefix:'DISC-' }, { op:'flatten' }],
+    note: 'Auto-redaction covers emails, phone, card, IBAN and ID numbers. Check every page before you produce the set: names and addresses need the on-device AI option below.' },
+  { id: 'finance', icon: 'table', name: 'Finance Batch', desc: 'Turn a batch of invoices or bank statements into one consolidated workbook.', from: 'Invoices or statements',
+    steps: [{ op:'toexcel', kind:'invoice' }], access: 'Statements need an account' },
+  { id: 'share', icon: 'eyeOff', name: 'Safe External Share', desc: 'Strip hidden data and scripts, stamp a watermark and set a password.',
+    steps: [{ op:'removemeta' }, { op:'sanitize' }, { op:'watermark', text:'CONFIDENTIAL' }, { op:'protect', password:'' }] },
+  { id: 'custom', icon: 'flow', name: 'Custom Pipeline Builder', desc: 'Pick your own steps, run them free, and save the workflow to your account.', steps: [], access: 'Saving needs an account' },
+];
+const STEP_SHORT = { pagenumbers:'Page Numbers', protect:'Protect', cleanscan:'Deskew & Clean Up', ocr:'OCR', redact:'Auto-Redact PII', flatten:'Flatten', removemeta:'Remove Metadata', toexcel:'Consolidated Excel' };
+const flowPath = f => [...(f.merge ? ['Merge'] : []), ...(f.from ? [f.from] : []), ...f.steps.map(s => s.op === 'pagenumbers' && s.bates ? 'Bates Numbering' : STEP_SHORT[s.op] || STEP_LABELS[s.op])];
+const flowFromUrl = () => FLOW_TEMPLATES.find(f => f.id === new URLSearchParams(location.search).get('flow')) || null;
+const flowPreset = f => f ? { flow: f.id, merge: !!f.merge, steps: f.steps.map(s => ({ ...s })), savedFlow: null } : {};
+const flowUsesBank = c => (c.steps || []).some(s => s.op === 'toexcel' && s.kind === 'bank');
+/** Throws if a workflow can't run as it stands. Called before credits are used. */
+function checkFlow(config) {
+  const steps = config.steps || [];
+  if (!steps.length) throw new Error('Add at least one step.');
+  for (const s of steps) if (s.op === 'protect' && (!s.password || s.password.length < 4)) throw new Error('Enter a password (4+ characters) for the Password-protect step.');
+  const x = steps.findIndex(s => s.op === 'toexcel');
+  if (x >= 0 && x < steps.length - 1) throw new Error('Export to Excel has to be the last step, because the steps after it need a PDF.');
+  if (x >= 0 && steps.some(s => s.op === 'protect')) throw new Error('Remove the Password-protect step: a locked PDF can\'t be read into Excel.');
+}
+/** Reads every file into one workbook: invoices, or bank statements (Pro AI). */
+async function financeWorkbook(files, kind, ui = {}) {
+  const type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', n = files.length;
+  const read = async one => { const out = []; for (let i = 0; i < n; i++) { ui.setStatus && ui.setStatus(`Reading ${files[i].name} (${i + 1} of ${n})…`); ui.tick && ui.tick(50 + Math.round(40 * i / n)); out.push(await one(files[i], s => ui.setStatus && ui.setStatus(s))); } return out; };
+  if (kind !== 'bank') {
+    const docs = await read(extractFromPdf);
+    const found = docs.filter(d => Object.keys(d.fields).length || d.tables.length || d.pairs.length).length;
+    if (!found) throw new Error('No invoice fields or tables were found in these files.');
+    return { items: [{ bytes: await buildXlsx(workbookSheets(docs)), name: 'finance_batch.xlsx', type }], note: `Read ${found} of ${n} file${n === 1 ? '' : 's'} into one workbook, on your device. Check the totals against the originals.` };
+  }
+  const list = (await read(parseStatement)).map(st => ({ st, rec: reconcile(st) }));
+  if (!list.some(x => x.rec.rows.length)) throw new Error('No transaction table was found. The statement needs column headings such as Date, Description, Debit, Credit and Balance.');
+  const sheets = bankSheets(list);
+  if (n > 1) sheets.splice(1, 0, { name: 'All transactions', rows: [['File', 'Date', 'Description', 'Debit', 'Credit', 'Balance', 'Check'], ...list.flatMap(({ st, rec }) => rec.rows.map(t => [st.name, t.date, t.desc, t.debit ?? '', t.credit ?? '', t.balance ?? '', t.check === 'ok' ? '' : t.check]))] });
+  const good = list.filter(x => x.rec.diff === 0 && !x.rec.breaks.length).length;
+  return { items: [{ bytes: await buildXlsx(sheets), name: 'finance_batch.xlsx', type }], note: `Read ${list.reduce((s, x) => s + x.rec.rows.length, 0)} transactions. ${good} of ${n} statement${n === 1 ? '' : 's'} reconciled${good < n ? '; see the Reconciliation sheet for the rest' : ''}.` };
+}
 const BUILTIN_FLOWS = [
   { name: 'Prepare for email', steps: [{ op:'compress', level:'recommended' }] },
   { name: 'Share confidentially', steps: [{ op:'watermark', text:'CONFIDENTIAL' }, { op:'redact' }, { op:'protect', password:'' }] },
@@ -784,26 +831,35 @@ const FLOWS_KEY = 'lcpdf-workflows';
 const loadFlows = () => { try { return JSON.parse(localStorage.getItem(FLOWS_KEY)) || []; } catch { return []; } };
 
 async function runWorkflow(files, config, ui = {}) {
-  const steps = config.steps || [];
-  if (!steps.length) throw new Error('Add at least one step.');
-  for (const s of steps) if (s.op === 'protect' && (!s.password || s.password.length < 4)) throw new Error('Enter a password (4+ characters) for the Password-protect step.');
+  checkFlow(config);
+  const excel = config.steps.find(s => s.op === 'toexcel');
+  const steps = config.steps.filter(s => s !== excel);
   let inputs = files;
   if (config.merge && files.length > 1) { ui.setStatus && ui.setStatus('Merging files…'); inputs = [asFile(await processMerge(files), 'merged.pdf')]; }
-  const outs = []; let batesNext = null;
+  if (excel && !steps.length) return financeWorkbook(inputs, excel.kind, ui);
+  const outs = [], unredacted = []; let batesNext = null;
   for (let fi = 0; fi < inputs.length; fi++) {
     let cur = inputs[fi]; const baseName = cur.name;
+    // Later steps (a watermark, say) write a new date and app name into the file, so clear those again.
+    let cleaned = false, rewritten = false;
+    const reclean = async () => { if (cleaned && rewritten) { cur = asFile((await r4removeMeta(cur)).bytes, baseName); rewritten = false; } };
     for (let si = 0; si < steps.length; si++) {
       const s = { ...steps[si] };
       ui.setStatus && ui.setStatus(`${inputs.length > 1 ? `File ${fi + 1} of ${inputs.length}: ` : ''}${STEP_LABELS[s.op]} (step ${si + 1} of ${steps.length})…`);
       ui.tick && ui.tick(10 + Math.round(85 * (fi * steps.length + si) / (inputs.length * steps.length)));
       if (s.op === 'pagenumbers' && s.bates && batesNext !== null) s.start = batesNext;
+      if (s.op === 'protect') await reclean();
       const r = await runTool(s.op, [cur], s, {});
+      if (s.op === 'removemeta' || s.op === 'sanitize') { cleaned = true; rewritten = false; } else if (s.op === 'protect') cleaned = false; else rewritten = true;
+      if (s.op === 'redact' && /^Nothing sensitive/.test(r.note || '')) unredacted.push(baseName);
       if (s.op === 'pagenumbers' && s.bates) batesNext = (parseInt(s.start) || 1) + (await PDFLib.PDFDocument.load(r.bytes, { ignoreEncryption: true })).getPageCount();
       cur = asFile(r.bytes, baseName);
     }
+    await reclean();
     outs.push({ bytes: new Uint8Array(await cur.arrayBuffer()), name: `${baseName.replace(/\.pdf$/i, '')}_done.pdf` });
   }
-  const note = `Ran ${steps.length} step${steps.length === 1 ? '' : 's'} on ${inputs.length} file${inputs.length === 1 ? '' : 's'}, all on your device.`;
+  if (excel) return financeWorkbook(outs.map((o, i) => asFile(o.bytes, inputs[i].name)), excel.kind, ui);
+  const note = `Ran ${steps.length} step${steps.length === 1 ? '' : 's'} on ${inputs.length} file${inputs.length === 1 ? '' : 's'}, all on your device.${unredacted.length ? ` Nothing to redact was found in ${unredacted.join(', ')}; check ${unredacted.length === 1 ? 'it' : 'them'} by eye.` : ''}`;
   return outs.length === 1 ? { bytes: outs[0].bytes, name: outs[0].name, note } : { items: outs, note };
 }
 
@@ -814,6 +870,7 @@ function StepOptions({ step, onChange }) {
   if (step.op === 'watermark') return <input className="inp" value={step.text || ''} onChange={ch('text')} placeholder="Watermark text"/>;
   if (step.op === 'protect') return <input className="inp" type="password" autoComplete="new-password" value={step.password || ''} onChange={ch('password')} placeholder="Password"/>;
   if (step.op === 'pagenumbers') return <div className="flex gap-2"><select className="inp" value={step.bates ? 'bates' : 'pages'} onChange={e => onChange({ ...step, bates: e.target.value === 'bates' })}><option value="pages">Page 1 of 9</option><option value="bates">Bates</option></select>{step.bates && <input className="inp" value={step.prefix || ''} onChange={ch('prefix')} placeholder="Prefix"/>}</div>;
+  if (step.op === 'toexcel') return <select className="inp" value={step.kind || 'invoice'} onChange={ch('kind')} aria-label="What the files are"><option value="invoice">Invoices and receipts (free)</option><option value="bank">Bank statements (Pro AI: account and credits)</option></select>;
   if (step.op === 'crop') return <input className="inp" type="number" value={step.margin || 20} onChange={ch('margin')} aria-label="Margin (pt)"/>;
   if (step.op === 'redact') { const ai = (step.redactTypes || []).includes('ai'); return <label className="flex items-center gap-2 text-xs" style={{color:'var(--muted)'}}><span>Emails, phones, card, IBAN and ID numbers</span><input type="checkbox" checked={ai} onChange={e => onChange({ ...step, redactTypes: e.target.checked ? [...DEFAULT_REDACT, 'ai'] : undefined })}/> + names and addresses (on-device AI)</label>; }
   return null;
@@ -829,6 +886,58 @@ async function flowsApi(token, method = 'GET', workflows) {
 }
 const flowFile = f => new Blob([JSON.stringify({ app: 'LetsConvertPDF', kind: 'workflow', version: 1, name: f.name, merge: !!f.merge, steps: f.steps.map(s => s.op === 'protect' ? { ...s, password: '' } : s) }, null, 2)], { type: 'application/json' });
 
+const chipStyle = on => ({ background: on ? '#2563EB' : 'var(--bg-input)', border: `1px solid ${on ? '#2563EB' : 'var(--border-s)'}`, color: on ? '#fff' : 'var(--text)' });
+/** "Merge → Page Numbers → Protect" as small labels. */
+function FlowPath({ flow }) {
+  const path = flowPath(flow);
+  if (!path.length) return <p className="text-xs" style={{color:'var(--muted)'}}>Choose from {Object.keys(STEP_LABELS).length} steps, in any order</p>;
+  return (
+    <p className="flex flex-wrap items-center gap-x-1 gap-y-1.5 text-[11px] font-medium">
+      {path.map((s, i) => <React.Fragment key={i}>{i > 0 && <span aria-hidden="true" style={{color:'var(--subtle)'}}>→</span>}<span className="px-1.5 py-0.5 rounded-md" style={{background:'var(--bg-input)',border:'1px solid var(--border)',color:'var(--text)'}}>{s}</span></React.Fragment>)}
+    </p>
+  );
+}
+
+/** The cards on the Workflows tab of the home page. */
+function WorkflowTemplates({ onPick }) {
+  const col = C[CAT_COLOR.Workflows];
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3" data-testid="flow-templates">
+      {FLOW_TEMPLATES.map(f => (
+        <a key={f.id} href={`${LP}/pdf-workflows?flow=${f.id}`} onClick={e => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); onPick(f); }}
+          className="card card-hover p-4 flex flex-col gap-3 group" style={{borderColor:'var(--border)'}}>
+          <div className="flex items-start gap-3">
+            <span className="w-10 h-10 shrink-0 rounded-xl flex items-center justify-center" style={{background:col.bg,border:`1px solid ${col.bd}`,color:col.ic}}><Ic n={f.icon} sz={20}/></span>
+            <span className="min-w-0">
+              <h3 className="font-semibold text-sm group-hover:text-blue-400 transition-colors" style={{color:'var(--text)'}}>{f.name}</h3>
+              <p className="text-xs leading-snug mt-0.5" style={{color:'var(--muted)'}}>{f.desc}</p>
+            </span>
+          </div>
+          <FlowPath flow={f}/>
+          <div className="mt-auto flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium">
+            <span className="inline-flex items-center gap-1" style={{color:'var(--c-green)'}}><Ic n="lock" sz={11}/>{tr('engine.device','On device')}<span style={{color:'var(--muted)'}}> · {f.access || 'Free, no sign-up'}</span></span>
+            <span style={{color:'var(--c-blue)'}}>{f.steps.length ? 'Use template' : 'Start building'} →</span>
+          </div>
+        </a>
+      ))}
+    </div>
+  );
+}
+
+/** Above the drop zone: which pipeline the files will go through. */
+function WorkflowPicker({ config, set }) {
+  const cur = FLOW_TEMPLATES.find(f => f.id === config.flow);
+  return (
+    <div className="card p-4 mb-4 space-y-3">
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Workflow templates">
+        {FLOW_TEMPLATES.map(f => <button key={f.id} aria-pressed={cur === f} onClick={() => set(c => ({ ...c, ...flowPreset(f) }))} className="px-3 py-1.5 rounded-full text-xs font-medium" style={chipStyle(cur === f)}>{f.name}</button>)}
+      </div>
+      {cur ? <><p className="text-sm" style={{color:'var(--muted)'}}>{cur.desc}</p><FlowPath flow={cur}/></>
+        : <p className="text-sm" style={{color:'var(--muted)'}}>Pick a template, or add your files and choose the steps next.</p>}
+    </div>
+  );
+}
+
 function WorkflowBuilder({ config, set }) {
   const { token, openAuth } = useAuth();
   const [saved, setSaved] = useState([]);
@@ -837,7 +946,10 @@ function WorkflowBuilder({ config, set }) {
   const importRef = useRef(null);
   const steps = config.steps || [];
   const setSteps = fn => set(c => ({ ...c, steps: fn(c.steps || []), savedFlow: null }));
-  const use = (f, fromAccount) => set(c => ({ ...c, steps: f.steps.map(s => ({ ...s })), merge: !!f.merge, savedFlow: fromAccount ? f.name : null }));
+  const use = (f, fromAccount) => set(c => ({ ...c, steps: f.steps.map(s => ({ ...s })), merge: !!f.merge, flow: f.id || null, savedFlow: fromAccount ? f.name : null }));
+  const template = FLOW_TEMPLATES.find(f => f.id === config.flow);
+  // Excel output ends a workflow, so new steps go in front of it.
+  const addStep = op => setSteps(ss => { const x = ss.findIndex(s => s.op === 'toexcel'); return x < 0 ? [...ss, { op }] : op === 'toexcel' ? ss : [...ss.slice(0, x), { op }, ...ss.slice(x)]; });
   useEffect(() => { if (!config.steps) use(BUILTIN_FLOWS[0]); }, []);
   useEffect(() => {
     if (!token) { setSaved([]); return; }
@@ -857,7 +969,7 @@ function WorkflowBuilder({ config, set }) {
   const persist = async next => { try { setSaved(await flowsApi(token, 'PUT', next)); setMsg(''); return true; } catch (e) { setMsg(e.message); return false; } };
   const save = async () => {
     if (!name.trim() || !steps.length) return;
-    if (!token) { openAuth('login', tr('gate.flowSave', 'Saving workflows to reuse them is a Pro feature that needs a free account. You can still run this workflow now without signing in.')); return; }
+    if (!token) { openAuth('login', tr('gate.flowSave', 'Saving workflows to reuse them needs a free account. You can still run this workflow now without signing in.')); return; }
     const n = name.trim();
     if (await persist([...saved.filter(f => f.name !== n), { name: n, merge: !!config.merge, steps: steps.map(s => s.op === 'protect' ? { ...s, password: '' } : s) }])) { setName(''); set(c => ({ ...c, savedFlow: n })); setMsg(`Saved “${n}” to your account.`); }
   };
@@ -876,9 +988,9 @@ function WorkflowBuilder({ config, set }) {
   return (
     <div className="space-y-4">
       <div>
-        <p className="text-xs font-medium mb-2" style={{color:'var(--muted)'}}>Start from a preset{saved.length ? ' or one of your saved workflows' : ''}</p>
+        <p className="text-xs font-medium mb-2" style={{color:'var(--muted)'}}>Start from a template{saved.length ? ' or one of your saved workflows' : ''}</p>
         <div className="flex flex-wrap gap-2">
-          {BUILTIN_FLOWS.map(f => <button key={f.name} onClick={() => use(f, false)} className="px-3 py-1.5 rounded-full text-xs" style={{background:'var(--bg-input)',border:'1px solid var(--border-s)',color:'var(--text)'}}>{f.name}</button>)}
+          {[...FLOW_TEMPLATES, ...BUILTIN_FLOWS].map(f => { const on = !!f.id && !config.savedFlow && f.id === config.flow; return <button key={f.name} aria-pressed={on} onClick={() => use(f, false)} className="px-3 py-1.5 rounded-full text-xs" style={chipStyle(on)}>{f.name}</button>; })}
           {saved.map(f => (
             <span key={f.name} className="inline-flex items-center rounded-full text-xs" style={{background: config.savedFlow === f.name ? 'rgba(37,99,235,0.15)' : 'var(--bg-input)',border:`1px solid ${config.savedFlow === f.name ? '#2563EB' : 'var(--border-s)'}`,color:'var(--text)'}}>
               <button onClick={() => use(f, true)} className="px-3 py-1.5"><Ic n="flow" sz={11} cls="inline mr-1"/>{f.name}</button>
@@ -887,6 +999,8 @@ function WorkflowBuilder({ config, set }) {
           ))}
         </div>
       </div>
+      {template?.note && <p className="text-xs rounded-xl p-3" style={{background:'rgba(245,158,11,0.1)',border:'1px solid rgba(245,158,11,0.35)',color:'var(--text)'}}>{template.note}</p>}
+      {!steps.length && <p className="text-sm rounded-xl p-4 text-center" style={{border:'1px dashed var(--border-s)',color:'var(--muted)'}}>No steps yet. Add the first one below.</p>}
       <ol className="space-y-2">
         {steps.map((s, i) => (
           <li key={i} className="flex flex-wrap items-center gap-2 rounded-xl p-2" style={{background:'var(--bg-input)'}}>
@@ -899,7 +1013,7 @@ function WorkflowBuilder({ config, set }) {
         ))}
       </ol>
       <div className="flex flex-wrap items-center gap-2">
-        <select className="inp w-auto" value="" onChange={e => { if (e.target.value) setSteps(ss => [...ss, { op: e.target.value }]); }} aria-label="Add a step">
+        <select className="inp w-auto" value="" onChange={e => { if (e.target.value) addStep(e.target.value); }} aria-label="Add a step">
           <option value="">+ Add a step…</option>{Object.entries(STEP_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </select>
         <label className="flex items-center gap-2 text-xs" style={{color:'var(--text)'}}><input type="checkbox" checked={!!config.merge} onChange={e => set(c => ({ ...c, merge: e.target.checked, savedFlow: null }))}/> Merge all files first</label>
@@ -912,7 +1026,7 @@ function WorkflowBuilder({ config, set }) {
         <input ref={importRef} type="file" accept=".json,application/json" className="hidden" onChange={importFlow}/>
       </div>
       {msg && <p className="text-xs" style={{color:'var(--muted)'}} aria-live="polite">{msg}</p>}
-      <p className="text-[11px]" style={{color:'var(--subtle)'}}>{config.savedFlow ? `Running your saved workflow “${config.savedFlow}” uses credits. ` : 'Presets and workflows you build here run free with no sign-in. '}Saved workflows keep only the steps, never your files or passwords. Export one to share it with your team.</p>
+      <p className="text-[11px]" style={{color:'var(--subtle)'}}>{config.savedFlow ? `Running your saved workflow “${config.savedFlow}” uses credits. ` : flowUsesBank(config) ? 'Reading bank statements is Pro AI: it needs an account and uses credits. ' : 'Templates and workflows you build here run free with no sign-in. '}Saved workflows keep only the steps, never your files or passwords. Export one to share it with your team.</p>
     </div>
   );
 }
